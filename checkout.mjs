@@ -11,7 +11,7 @@ const doubles = [...Array.from({ length:20 }, (_,i) => 'D'+(20-i)), 'D25'];
 const display = name => name === 'D25' ? 'Bull' : name;
 const asName = name => name === 'Bull' ? 'D25' : name;
 const dartLabel = n => n === 1 ? '1 Dart' : n + ' Darts';
-const mobile = matchMedia('(max-width:900px)');
+const mobile = matchMedia('(max-width:900px), (max-width:1200px) and (max-height:540px)');
 const dialog = $('dialog');
 const content = $('content');
 const prefix = 'darts-checkout:';
