@@ -53,7 +53,7 @@ function writeState(){
   state.progress=won?null:{
     level,elapsed:elapsed(),hintsUsed:used,hintIndex:advice?.p.index??null,
     pieces:pieces.map(p=>({
-      rot:p.rot,slot:p.slot,snapped:!!p.opt,
+      rot:p.rot,slot:p.slot,free:p.free,snapped:!!p.opt,
       placement:p.opt?{rot:p.rot,di:p.opt.di,dj:p.opt.dj}:null
     }))
   };
@@ -203,8 +203,8 @@ function pose(p,t,animate=0){
 }
 
 
-// The loose stones live in elastic slots outside the board. Zoom only changes
-// the central grid. A stone scales to the full size of a cell during a drag.
+// The slots are only the initial layout. A free drop is stored relative to
+// the play area. A turn on the board instead keeps a pivot in grid coordinates.
 function layout(){
   const w=svg.clientWidth,h=svg.clientHeight;
   if(!w||!h||!pieces)return;
@@ -246,9 +246,36 @@ function gridPoint(x,y){
   return {x:view.w/2+pan.x+(x-view.cx)*s,y:view.h/2+pan.y+(y-view.cy)*s,s};
 }
 function atOption(o){return {...gridPoint(o.cx,o.cy),rot:o.rot}}
+function freeSpot(at,pt){
+  // Keep the grab point under the finger when a zoomed piece returns to
+  // normal size outside the grid.
+  const scale=view.unit/at.s;
+  const x=pt.x+(at.x-pt.x)*scale;
+  const y=pt.y+(at.y-pt.y)*scale;
+  return {x:clamp(x/view.w,0,1),y:clamp(y/view.h,0,1)};
+}
+function readSpot(v){
+  if(Number.isFinite(v?.x)&&Number.isFinite(v?.y))
+    return {x:clamp(v.x,0,1),y:clamp(v.y,0,1)};
+  if(Number.isFinite(v?.cx)&&Number.isFinite(v?.cy)&&
+      v.cx>=board.bounds.x&&v.cx<=board.bounds.x+board.bounds.width&&
+      v.cy>=board.bounds.y&&v.cy<=board.bounds.y+board.bounds.height)
+    return {cx:v.cx,cy:v.cy};
+  return null;
+}
 function rest(p){
   if(p.opt)return atOption(p.opt);
-  const slot=view.slots[p.slot],b=localBounds(p);
+  if(p.free?.cx!==undefined)return {...gridPoint(p.free.cx,p.free.cy),rot:p.rot};
+  const b=localBounds(p);
+  if(p.free){
+    // Keep the entire piece reachable at the edge, including after a resize.
+    const pad=4,{w,h}=view;
+    const s=Math.min(view.unit,(w-2*pad)/b.w,(h-2*pad)/b.h);
+    const x=clamp(p.free.x*w,pad+(b.w/2-b.dx)*s,w-pad-(b.w/2+b.dx)*s);
+    const y=clamp(p.free.y*h,pad+(b.h/2-b.dy)*s,h-pad-(b.h/2+b.dy)*s);
+    return {x,y,s,rot:p.rot};
+  }
+  const slot=view.slots[p.slot];
   const s=Math.min(view.unit,slot.width/b.w,slot.height/b.h);
   return {x:slot.x-b.dx*s,y:slot.y-b.dy*s,s,rot:p.rot};
 }
@@ -313,7 +340,7 @@ function instruction(){
   }else if(preview&&selected&&!track){
     line.textContent=`${selected.name} · Enter zum Einsetzen`;
   }else if(selected?.opt){
-    line.textContent=`${selected.name} · Zum Verschieben ziehen`;
+    line.textContent=`Eingerastet · ${prefs.tap?'Tippen zum Drehen':'Mit „Links“ oder „Rechts“ drehen'}`;
   }else if(selected){
     line.textContent=`${selected.name} · ${prefs.tap?'Antippen dreht um 60°':'„Links“ oder „Rechts“ zum Drehen'}`;
   }else{
@@ -350,8 +377,10 @@ function options(p){
   const mask=pieces.reduce((m,q)=>p!==q&&q.opt?m|q.opt.mask:m,0n);
   return board.placements[p.index].filter(o=>o.rot===p.rot&&!(o.mask&mask));
 }
-function nearest(p,x,y,tap=false){
-  let best=null, dist=tap?Infinity:Math.max(23,.81*S*view.unit*zoom);
+function nearest(p,x,y,mode='mouse'){
+  const tap=mode==='tap', touch=mode==='touch';
+  const cell=S*view.unit*zoom;
+  let best=null,dist=tap?Infinity:touch?clamp(.36*cell,10,26):clamp(.28*cell,6,20);
   for(const o of options(p)){
     const pos=atOption(o);
     const d=Math.hypot(pos.x-x,pos.y-y);
@@ -367,7 +396,7 @@ function nearest(p,x,y,tap=false){
 }
 function remember(){
   if(history.length>=120)history.shift();
-  history.push(pieces.map(p=>({rot:p.rot,opt:p.opt,slot:p.slot})));
+  history.push(pieces.map(p=>({rot:p.rot,opt:p.opt,slot:p.slot,free:p.free})));
   start();
 }
 function changed(){
@@ -378,16 +407,29 @@ function undo(){
   if(!history.length||won||track)return;
   const items=history.pop();
   items.forEach((v,i)=>Object.assign(pieces[i],v));
+  pieces.filter(p=>p.opt).forEach(p=>deck.prepend(p.node));
   choose(null);arrange(230);changed();sound('undo');
 }
 function rotate(p,dir){
   if(!p||won||track)return;
   remember();
   choose(p);
-  p.rot=rotation(p.rot+dir);
   if(p.opt){
-    const old=p.opt;
-    p.opt=options(p).find(o=>o.mask===old.mask)||null;
+    p.free={cx:p.opt.cx,cy:p.opt.cy};
+    p.opt=null;
+  }
+  p.rot=rotation(p.rot+dir);
+  if(p.free){
+    // A turn never chases a different slot. Only snap over the same pivot,
+    // and only if the new orientation leaves all other stones untouched.
+    const at=rest(p);
+    const tolerance=p.free.cx!==undefined ? .01 : Math.min(14,.25*S*view.unit*zoom);
+    const fit=options(p).find(o=>{
+      const target=atOption(o);
+      return Math.hypot(target.x-at.x,target.y-at.y)<=tolerance;
+    });
+    if(fit){place(p,fit,null,true);return}
+    bringForward(p);
   }
   pose(p,rest(p),185);
   changed();sound('turn');
@@ -401,23 +443,31 @@ function shuffle(){
     [slots[i],slots[j]]=[slots[j],slots[i]];
   }
   free.forEach((p,i)=>{
+    p.free=null;
     p.rot=rotation(p.rot+1+Math.floor(Math.random()*5));p.slot=slots[i];
   });
   arrange(310);changed();sound('turn');
 }
-function place(p,o){
-  const same=p.opt===o;
-  if(!same)remember();
-  p.opt=o;
+function bringForward(p){
+  if(deck.lastElementChild===p.node)return;
+  const focus=p.node===document.activeElement;
+  deck.append(p.node);
+  if(focus)p.node.focus({preventScroll:true});
+}
+function place(p,o,free=null,turning=false){
+  const same=p.opt===o&&p.free===free;
+  if(!same&&!turning)remember();
+  p.opt=o;p.free=free;
   if(o)p.rot=o.rot;
-  pose(p,rest(p),175);
+  pose(p,rest(p),turning?185:free?100:175);
   if(o&&deck.firstElementChild!==p.node){
     const focus=p.node===document.activeElement;
     deck.prepend(p.node);
     if(focus)p.node.focus({preventScroll:true});
   }
   if(same){suggest(null);instruction();return}
-  choose(null);
+  if(o||!free)clearHint();
+  choose((o||free)?p:null);
   if(o){
     const rect=svg.getBoundingClientRect();
     burst(rect.left+p.at.x,rect.top+p.at.y,p.paint[1]);
@@ -428,7 +478,7 @@ function place(p,o){
       flash.onfinish=()=>glow.remove();
     }
     sound('snap');
-  }else sound('undo');
+  }else if(!free)sound('undo');
   changed();
 }
 function giveHint(restore=false){
@@ -520,7 +570,7 @@ svg.addEventListener('pointerdown',e=>{
   track={id:e.pointerId,p,pt,at:p?.at,pan:{...pan},time:performance.now()};
   if(p){
     choose(p);
-    deck.append(p.node);
+    bringForward(p);
   }
 });
 function move(e){
@@ -548,10 +598,9 @@ function move(e){
   }
   const s=view.unit*zoom;
   const x=pt.x+(at.x-track.pt.x)*s/at.s,y=pt.y+(at.y-track.pt.y)*s/at.s;
-  const o=nearest(p,x,y);
+  const o=nearest(p,x,y,e.pointerType);
   suggest(o);
-  const target=o&&atOption(o);
-  pose(p,{x:target?x*.73+target.x*.27:x,y:target?y*.73+target.y*.27:y,s,rot:p.rot});
+  pose(p,{x,y,s,rot:p.rot});
   p.node.style.opacity=o?'.79':'.95';
 }
 svg.addEventListener('pointermove',move);
@@ -567,7 +616,7 @@ svg.addEventListener('pointerup',e=>{
   track=null;
   if(!p){
     if(!moved&&selected){
-      const o=nearest(selected,pt.x,pt.y,true);
+      const o=nearest(selected,pt.x,pt.y,'tap');
       if(o)place(selected,o);
       else if(!advice)choose(null);
     }
@@ -576,25 +625,13 @@ svg.addEventListener('pointerup',e=>{
   p.node.style.opacity='';
   p.node.classList.remove('dragging');
   if(!moved){
-    if(p.opt)deck.prepend(p.node);
-    if(prefs.tap&&!p.opt&&performance.now()-time<370)rotate(p,1);
+    if(prefs.tap&&performance.now()-time<370)rotate(p,1);
+    else if(p.opt)deck.prepend(p.node);
     return;
   }
   const o=preview;
   suggest(null);
-  if(o){place(p,o);return}
-  const b=board.bounds,corner=gridPoint(b.x,b.y);
-  const outside=pt.x<corner.x-8||pt.x>corner.x+b.width*corner.s+8||
-    pt.y<corner.y-8||pt.y>corner.y+b.height*corner.s+8;
-  if(p.opt&&outside)place(p,null);
-  else{
-    pose(p,rest(p),235);
-    if(!outside){
-      notify(options(p).length?'Hier passt das Teil nicht.':'Drehe das Teil oder schaffe Platz.');
-      if(prefs.motion)$('board').animate([{transform:'translateX(0)'},{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:215});
-    }
-    writeState();
-  }
+  place(p,o,o?null:freeSpot(p.at,pt));
 });
 for(const event of ['pointercancel','lostpointercapture']){
   svg.addEventListener(event,e=>{if(pointers.has(e.pointerId))cancelDrag()});
@@ -660,13 +697,13 @@ function load(n,progress=null){
     const item=saved?.pieces[i];
     p.slot=validSlots?slots[i]:i;
     p.rot=rotation(item?.rot??(level===1?[1,3,0][i]:level+i*2));
-    p.opt=null;
+    p.opt=null;p.free=readSpot(item?.free);
     p.paintId=(i+level-1)%palette.length;p.paint=palette[p.paintId];
     if(item?.snapped&&item.placement){
       const v=item.placement;
       const o=board.placements[i].find(q=>q.rot===+v.rot&&q.di===+v.di&&q.dj===+v.dj);
       if(o&&!(o.mask&occupied)){
-        p.opt=o;p.rot=o.rot;occupied|=o.mask;
+        p.opt=o;p.free=null;p.rot=o.rot;occupied|=o.mask;
       }
     }
     drawPiece(p);

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="puzzle.css?v=2.0.0">
   <script defer src="logic.js?v=2.0.0"></script>
   <script defer src="art.js?v=2.0.0"></script>
-  <script defer src="game.js?v=2.0.0"></script>
+  <script defer src="game.js?v=2.1.0"></script>
   <script defer src="cloud.js?v=2.0.0"></script>
 </head>
 <body>
@@ -82,15 +82,15 @@
       <button id="moreHelp" data-icon="help">Spielanleitung</button>
       <button id="moreFull" data-icon="full">Vollbild</button>
     </div>
-    <small>Dreiecks-Puzzle · Version 2.0.0</small>
+    <small>Dreiecks-Puzzle · Version 2.1.0</small>
   </dialog>
   <dialog id="helpModal" aria-labelledby="guideTitle">
     <div class="dialogHead"><h2 id="guideTitle">So spielst du</h2><button class="close" data-icon="close" aria-label="Schließen"></button></div>
     <p>Fülle die leuchtende Form lückenlos mit allen Teilen. Es können mehrere Lösungen passen.</p>
     <h3 data-icon="cw">Drehen</h3>
-    <p>Tippe auf ein loses Teil, um es um 60° zu drehen. Halte es kurz gedrückt, um es nur auszuwählen. Mit „Links“ und „Rechts“ drehst du das ausgewählte Teil.</p>
-    <h3 data-icon="drag">Einsetzen</h3>
-    <p>Ziehe das Teil auf die Form. Leuchtet die passende Stelle auf, lass los. Du kannst auch ein Teil auswählen und dann auf die passende Stelle tippen. Ziehe einen gesetzten Stein heraus, um ihn zurückzulegen.</p>
+    <p>Tippe auf einen Stein, um ihn um 60° zu drehen. Das geht auch direkt in der Form. Nach dem Einsetzen bleibt der Stein für „Links“ und „Rechts“ ausgewählt. Passt er nach dem Drehen nicht mehr, bleibt er dort lose liegen. Dreh ihn zurück, damit er wieder einrastet.</p>
+    <h3 data-icon="drag">Frei ablegen und einsetzen</h3>
+    <p>Ziehe einen Stein an eine beliebige Stelle auf der Spielfläche und lass ihn dort los. Wenn eine passende Stelle aufleuchtet, rastet er beim Loslassen ein. Du kannst den Stein auch kurz gedrückt halten, um ihn auszuwählen, und dann auf eine passende Stelle tippen.</p>
     <h3 data-icon="hint">Tipps und Sterne</h3>
     <p>Ohne Tipp bekommst du drei Sterne, mit einem Tipp zwei, ab zwei Tipps einen. Ein Tipp zeigt die Position und die nötige Drehung. „Mischen“ ändert nur die freien Teile.</p>
     <h3 data-icon="plus">Ansicht</h3>
