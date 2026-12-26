@@ -1,0 +1,17 @@
+{
+  "name": "Darts Checkout",
+  "short_name": "Checkout",
+  "description": "Darts-Checkout mit interaktiver Scheibe und Lieblingsdoppeln",
+  "lang": "de",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#101114",
+  "background_color": "#0e0f12",
+  "icons": [
+    {"src":"icons/icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"icons/icon-512.png","sizes":"512x512","type":"image/png"},
+    {"src":"icons/checkout.svg","sizes":"any","type":"image/svg+xml"}
+  ]
+}
