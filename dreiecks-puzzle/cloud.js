@@ -1,167 +1,293 @@
-/* Dreiecks-Puzzle Cloud Sync v1.3.0 - all player data protected by Supabase Auth and RLS */
-(function () {
+/* Supabase-Synchronisierung. Die Schlüssel und das Speicherformat bleiben mit v1 kompatibel. */
+(() => {
   'use strict';
   const BASE = 'https://mbpomocjvwxjtprhqjxz.supabase.co';
   const KEY = 'sb_publishable_qtCpZ1w0pKQ2QqA56pWirg_LuCmVoHF';
   const SESSION_KEY = 'trianglePuzzleCloudSessionV1';
   const bridge = window.TriangleCloudBridge;
-  const $ = id => document.getElementById(id);
   if (!bridge) return;
-  let session = null, syncing = false, queued = false, timer = null;
-  const M = $('cloudModal'), badge = $('cloudOpen');
-  const mail = $('cloudMail'), pass = $('cloudPass'), message = $('cloudMessage');
-  const signout = $('cloudSignOut');
-  function msg(text, isError) { message.textContent = text; message.style.color = isError ? '#b31c35' : '#386079'; }
-  function badgeText(text) { badge.textContent = text; }
-  function updateUi() {
+
+  const $ = id => document.getElementById(id);
+  const badge = $('cloudOpen'), form = $('cloudForm'), message = $('cloudMessage');
+  const mail = $('cloudMail'), pass = $('cloudPass');
+  const signout = $('cloudSignOut'), retry = $('cloudRetry');
+  let session = null, generation = 0, pending = null, timer = null, queued = false;
+
+  function status(mode, text, error = false) {
+    const labels = { local: 'Anmelden', syncing: 'Speichern …', online: 'Verbunden', error: 'Offline' };
+    const titles = {
+      local: 'Spielstand auf diesem Gerät · Anmelden', syncing: 'Spielstand wird abgeglichen',
+      online: 'Spielstand verbunden · Konto öffnen', error: 'Spielstand nur lokal · Erneut versuchen'
+    };
+    badge.dataset.status = mode;
+    badge.title = titles[mode];
+    badge.setAttribute('aria-label', badge.title);
+    $('cloudLabel').textContent = labels[mode];
+    form.hidden = !!session;
     signout.hidden = !session;
-    $('cloudSignIn').hidden = !!session;
-    $('cloudSignUp').hidden = !!session;
-    mail.disabled = !!session;
-    pass.disabled = !!session;
-    if (session) {
-      badgeText('☁ Spielstand online · ' + (session.user.email || 'angemeldet'));
-      msg('Angemeldet als ' + (session.user.email || 'Spieler') + '. Deine Spielstände werden automatisch synchronisiert.');
-    } else {
-      badgeText('☁ Spielstand nur auf diesem Gerät · Anmelden');
-      msg('Melde dich mit derselben E-Mail-Adresse auf allen Geräten an. Vorhandene Sterne und Bestzeiten werden übernommen.');
-    }
+    retry.hidden = !session || mode !== 'error';
+    message.dataset.error = String(error);
+    message.textContent = text;
   }
-  function parse(response) { return response.text().then(t => { try { return JSON.parse(t); } catch (_) { return { msg: t }; } }); }
-  async function auth(path, body) {
-    const r = await fetch(BASE + '/auth/v1/' + path, {
-      method: 'POST', headers: { apikey: KEY, 'Content-Type':'application/json' },
-      body: JSON.stringify(body)
-    });
-    const data = await parse(r);
-    if (!r.ok) throw Error(data.msg || data.error_description || data.message || data.error || ('HTTP ' + r.status));
-    return data;
-  }
-  function persist(data) {
-    if (!data || !data.access_token || !data.refresh_token || !data.user || !data.user.id) throw Error('Anmeldung unvollständig.');
-    session = { access_token:data.access_token, refresh_token:data.refresh_token, user:{ id:data.user.id, email:data.user.email || '' }, expires_at:Date.now() + Math.max(60,Number(data.expires_in)||3600)*1000 };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    updateUi();
-  }
-  async function validSession() {
-    if (!session) return false;
-    if (Date.now() < session.expires_at - 120000) return true;
+
+  const localMessage = 'Auf diesem Gerät wird automatisch gespeichert. Melde dich auf allen Geräten mit derselben E-Mail-Adresse an, um Sterne, Bestzeiten und deinen Spielstand abzugleichen.';
+  function readSession() {
     try {
-      const data = await auth('token?grant_type=refresh_token', {refresh_token:session.refresh_token});
-      persist(data);
-      return true;
-    } catch (_) {
-      session = null; localStorage.removeItem(SESSION_KEY); updateUi();
-      return false;
+      const value = JSON.parse(localStorage.getItem(SESSION_KEY));
+      if (value?.user?.id && value.refresh_token) return value;
+    } catch { /* Lokaler Speicher ist nicht in allen Browsermodi verfügbar. */ }
+    return null;
+  }
+
+  function storeSession(value) {
+    session = value;
+    try {
+      if (value) localStorage.setItem(SESSION_KEY, JSON.stringify(value));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch { /* Im aktuellen Tab weiterspielen. */ }
+  }
+
+  function sessionFrom(data) {
+    if (!data?.user?.id || !data.access_token || !data.refresh_token) {
+      throw Error('Die Anmeldung war unvollständig. Bitte versuche es erneut.');
+    }
+    return {
+      access_token: data.access_token, refresh_token: data.refresh_token,
+      user: { id: data.user.id, email: data.user.email || '' },
+      expires_at: Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000
+    };
+  }
+
+  // Nach einem Kontowechsel dürfen alte Anfragen weder die Oberfläche noch den Spielstand ändern.
+  function cancel() {
+    generation++;
+    clearTimeout(timer);
+    queued = false;
+    pending?.abort();
+    pending = null;
+    $('cloudSignIn').disabled = $('cloudSignUp').disabled = false;
+    pass.value = '';
+  }
+
+  async function request(path, { method = 'POST', token, data, controller = new AbortController() } = {}) {
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch(BASE + path, {
+        method, signal: controller.signal,
+        headers: {
+          apikey: KEY, 'Content-Type': 'application/json',
+          ...(token && {Authorization: 'Bearer ' + token}),
+          ...(path.startsWith('/rest/') && method === 'POST' &&
+            {Prefer: 'resolution=merge-duplicates,return=minimal'})
+        },
+        body: JSON.stringify(data)
+      });
+      const text = await response.text();
+      let json;
+      try { json = JSON.parse(text); } catch { /* Leerer POST-Erfolg oder Serverfehler. */ }
+      if (!response.ok) {
+        const code = json?.error_code || json?.code;
+        const reason = {
+          invalid_credentials: 'Prüfe deine E-Mail-Adresse und dein Passwort.',
+          email_not_confirmed: 'Bitte bestätige zuerst den Link in deiner E-Mail.',
+          user_already_exists: 'Diese E-Mail-Adresse ist bereits registriert.',
+          weak_password: 'Bitte wähle ein stärkeres Passwort.',
+          signup_disabled: 'Eine Registrierung ist zurzeit nicht möglich.'
+        }[code];
+        const description = response.status === 429 ? 'Zu viele Versuche. Bitte warte einen Moment.'
+          : reason || 'Die Anfrage ist fehlgeschlagen (HTTP ' + response.status + ').';
+        throw Object.assign(Error(description), {status: response.status, code});
+      }
+      return json;
+    } catch (error) {
+      if (error.status) throw error;
+      throw Error(controller.signal.aborted ? 'Der Server antwortet nicht rechtzeitig.' : 'Bitte prüfe deine Internetverbindung.');
+    } finally {
+      clearTimeout(timeout);
     }
   }
-  async function apiSave(method, data) {
-    if (!await validSession()) throw Error('Bitte erneut anmelden.');
-    const q = '/rest/v1/triangle_puzzle_saves?' + (method === 'GET' ? ('user_id=eq.' + encodeURIComponent(session.user.id) + '&select=save_data') : 'on_conflict=user_id');
-    const r = await fetch(BASE + q, {
-      method,
-      headers: {
-        apikey:KEY, Authorization:'Bearer ' + session.access_token,
-        'Content-Type':'application/json',
-        ...(method === 'POST' ? {Prefer:'resolution=merge-duplicates,return=minimal'} : {})
-      },
-      ...(method === 'POST' ? {body:JSON.stringify([{user_id:session.user.id,save_data:data,updated_at:new Date().toISOString()}])} : {})
-    });
-    if (!r.ok) {
-      const result = await parse(r);
-      throw Error(result.message || result.msg || ('Datenbankfehler ' + r.status));
-    }
-    return method === 'GET' ? r.json() : null;
-  }
-  const clamp = (n,min,max) => Math.min(max,Math.max(min,Number(n)||min));
-  function normalize(s) {
-    s = s && typeof s === 'object' ? s : {};
+
+  function normalize(value) {
+    const data = value || {};
+    const bound = (x, min, max) => Math.min(max, Math.max(min, Math.trunc(Number(x)) || min));
+    const positive = n => Number.isFinite(Number(n)) ? Math.max(0, Number(n)) : 0;
     const records = {};
-    const obj = s.records && typeof s.records === 'object' ? s.records : {};
-    for (let i=1; i<=50; i++) {
-      const x = obj[String(i)];
-      if (!x || typeof x !== 'object') continue;
-      const stars = Math.min(3,Math.max(0,Number(x.stars)||0));
-      const best = Math.max(0,Number(x.best)||0);
-      if (stars || best) records[String(i)] = {stars,best};
+    for (let i = 1; i <= 50; i++) {
+      const record = data.records?.[i];
+      if (!record) continue;
+      const stars = bound(record.stars, 0, 3), best = positive(record.best);
+      if (stars || best) records[i] = { stars, best };
     }
-    return {unlocked:clamp(s.unlocked,1,50),records,lastLevel:clamp(s.lastLevel || s.unlocked,1,50),
-      progress: s.progress && typeof s.progress === 'object' ? s.progress : null,
-      savedAt:Math.max(0,Number(s.savedAt)||0)};
+    const unlocked = bound(data.unlocked, 1, 50);
+    return {
+      unlocked, records,
+      lastLevel: bound(data.lastLevel || unlocked, 1, unlocked),
+      progress: data.progress && typeof data.progress === 'object' ? data.progress : null,
+      savedAt: positive(data.savedAt)
+    };
   }
-  function merge(a,b) {
-    a=normalize(a); b=normalize(b);
-    const records={...a.records};
-    for (const [k,v] of Object.entries(b.records)) {
-      const old=records[k] || {stars:0,best:0};
-      const times=[old.best,v.best].filter(n=>n>0);
-      records[k]={stars:Math.max(old.stars,v.stars),best:times.length?Math.min(...times):0};
+
+  function merge(local, remote) {
+    const a = normalize(local), b = normalize(remote);
+    const records = { ...a.records };
+    for (const [level, other] of Object.entries(b.records)) {
+      const old = records[level] || { stars: 0, best: 0 };
+      const times = [old.best, other.best].filter(time => time > 0);
+      records[level] = {
+        stars: Math.max(old.stars, other.stars),
+        best: times.length ? Math.min(...times) : 0
+      };
     }
-    const newer=a.savedAt >= b.savedAt ? a : b;
-    return {unlocked:Math.max(a.unlocked,b.unlocked),records,
-      lastLevel:newer.lastLevel,progress:newer.progress,savedAt:Math.max(a.savedAt,b.savedAt)};
+    const latest = a.savedAt >= b.savedAt ? a : b;
+    return { ...latest, unlocked: Math.max(a.unlocked, b.unlocked), records };
   }
-  function stable(s) { return JSON.stringify(normalize(s)); }
+
+  function stable(save) {
+    // JSONB kann dieselben Felder in einer anderen Reihenfolge zurückgeben.
+    return JSON.stringify(normalize(save), (_, value) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+    });
+  }
+
   async function sync() {
     if (!session) return;
-    if (syncing) {queued=true;return;}
-    syncing=true;
-    badgeText('☁ Synchronisierung läuft …');
+    if (pending) { queued = true; return; }
+    clearTimeout(timer);
+    const run = generation;
+    const controller = pending = new AbortController();
+    const id = session.user.id;
+    const name = session.user.email || 'Spieler';
+    const endpoint = '/rest/v1/triangle_puzzle_saves?';
+    status('syncing', 'Angemeldet als ' + name + '. Dein Spielstand wird abgeglichen …');
+    let refresh = !session.access_token || !(session.expires_at > Date.now() + 120000);
+    let refreshed = false;
     try {
-      const rows=await apiSave('GET');
-      const remote=rows && rows.length ? rows[0].save_data : {};
-      const local=bridge.getLocal();
-      const merged=merge(local,remote);
-      if (stable(local)!==stable(merged)) bridge.apply(merged);
-      if (stable(remote)!==stable(merged) || !rows.length) await apiSave('POST',merged);
-      badgeText('☁ Gespeichert · ' + (session.user.email || 'Online'));
-    } catch(e) {
-      badgeText('☁ Nur lokal gespeichert · Erneut versuchen');
-      msg('Online-Speicherung nicht erreichbar: ' + e.message, true);
+      while (run === generation) {
+        if (refresh) {
+          let data;
+          try {
+            data = await request('/auth/v1/token?grant_type=refresh_token', {
+              controller, data: {refresh_token: session.refresh_token}
+            });
+          } catch (e) {
+            if (run !== generation) return;
+            if ([400, 401, 403].includes(e.status)) {
+              storeSession(null);
+              status('local', 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.', true);
+              return;
+            }
+            throw e;
+          }
+          if (run !== generation) return;
+          const renewed = sessionFrom(data);
+          if (renewed.user.id !== id) throw Error('Bitte melde dich erneut an.');
+          storeSession(renewed);
+          refreshed = true;
+        }
+
+        const token = session.access_token;
+        try {
+          const rows = await request(endpoint + 'user_id=eq.' + encodeURIComponent(id) + '&select=save_data',
+            {method: 'GET', token, controller});
+          if (run !== generation) return;
+          if (!Array.isArray(rows) || (rows.length && typeof rows[0]?.save_data !== 'object')) {
+            throw Error('Der Online-Spielstand konnte nicht gelesen werden.');
+          }
+          const remote = rows[0]?.save_data || {};
+          const local = bridge.getLocal();
+          const merged = merge(local, remote);
+          if (stable(local) !== stable(merged)) bridge.apply(merged);
+          if (stable(remote) !== stable(merged) || !rows.length) {
+            await request(endpoint + 'on_conflict=user_id', {
+              token, controller,
+              data: [{user_id: id, save_data: merged, updated_at: new Date().toISOString()}]
+            });
+          }
+          if (run === generation) {
+            status('online', 'Angemeldet als ' + name + '. Der Spielstand wird automatisch abgeglichen.');
+          }
+          return;
+        } catch (error) {
+          if (error.status !== 401 || refreshed) throw error;
+          refresh = true;
+        }
+      }
+    } catch (error) {
+      if (run === generation) {
+        status('error', 'Angemeldet als ' + name + '. Der Abgleich ist fehlgeschlagen. ' + error.message, true);
+      }
     } finally {
-      syncing=false;
-      if (queued) {queued=false; schedule(600);}
+      if (run === generation) {
+        pending = null;
+        if (queued) { queued = false; schedule(400); }
+      }
     }
   }
-  function schedule(ms) {if(!session)return;clearTimeout(timer);timer=setTimeout(sync,ms || 1200);}
-  window.addEventListener('triangle-puzzle-save',()=>schedule(1000));
-  badge.addEventListener('click',()=>{M.classList.add('show');updateUi();});
-  $('cloudClose').addEventListener('click',()=>M.classList.remove('show'));
-  M.addEventListener('click',e=>{if(e.target===M)M.classList.remove('show');});
-  $('cloudSignIn').addEventListener('click',async()=>{
-    const email=mail.value.trim(), password=pass.value;
-    if (!email || !password) return msg('Bitte E-Mail-Adresse und Passwort eingeben.',true);
-    msg('Anmeldung läuft …');
+
+  function schedule(delay) {
+    if (!session) return;
+    clearTimeout(timer);
+    timer = setTimeout(sync, delay);
+  }
+
+  async function signIn(register) {
+    if (session || pending || !form.reportValidity()) return;
+    const email = mail.value.trim(), password = pass.value;
+    if (!email || !password) return status('local', 'Bitte gib E-Mail-Adresse und Passwort ein.', true);
+    if (register && password.length < 6) return status('local', 'Das Passwort braucht mindestens sechs Zeichen.', true);
+
+    const run = generation, controller = pending = new AbortController();
+    $('cloudSignIn').disabled = $('cloudSignUp').disabled = true;
+    status('local', register ? 'Registrierung läuft …' : 'Anmeldung läuft …');
     try {
-      const data=await auth('token?grant_type=password',{email,password});
-      persist(data);pass.value='';await sync();
-      msg('Angemeldet. Deine Spielstände sind verbunden.');
-      M.classList.remove('show');
-    } catch(e){msg('Anmeldung fehlgeschlagen: '+e.message,true);}
+      const redirect = encodeURIComponent('https://lach2211.github.io/darts-checkout/dreiecks-puzzle/');
+      const path = register ? 'signup?redirect_to=' + redirect : 'token?grant_type=password';
+      const data = await request('/auth/v1/' + path, {controller, data: { email, password }});
+      if (run !== generation) return;
+      if (register && data?.id && !data.access_token) {
+        status('local', 'Bitte bestätige den Link in deiner E-Mail und melde dich danach hier an.');
+      } else {
+        storeSession(sessionFrom(data));
+      }
+      pass.value = '';
+    } catch (error) {
+      if (run === generation) status('local', error.message, true);
+    } finally {
+      if (run === generation) {
+        pending = null;
+        $('cloudSignIn').disabled = $('cloudSignUp').disabled = false;
+        if (session) sync();
+      }
+    }
+  }
+
+  form.addEventListener('submit', event => { event.preventDefault(); signIn(false); });
+  $('cloudSignUp').addEventListener('click', event => { event.preventDefault(); signIn(true); });
+  retry.addEventListener('click', sync);
+  signout.addEventListener('click', () => {
+    const token = session?.access_token;
+    cancel();
+    storeSession(null);
+    mail.value = '';
+    status('local', 'Auf diesem Gerät abgemeldet. Dein lokaler Spielstand bleibt erhalten.');
+    if (token) request('/auth/v1/logout?scope=local', {token}).catch(() => {});
   });
-  $('cloudSignUp').addEventListener('click',async()=>{
-    const email=mail.value.trim(),password=pass.value;
-    if (!email || password.length<6) return msg('Bitte E-Mail und ein Passwort mit mindestens 6 Zeichen eingeben.',true);
-    msg('Registrierung läuft …');
-    try {
-      const redirect=encodeURIComponent('https://lach2211.github.io/darts-checkout/dreiecks-puzzle/');
-      const data=await auth('signup?redirect_to='+redirect,{email,password});
-      if(data.access_token && data.user){persist(data);pass.value='';await sync();M.classList.remove('show');}
-      else msg('Bestätigungs-E-Mail verschickt. Bitte den Link in der Mail öffnen und danach hier auf „Anmelden“ tippen.');
-    } catch(e){msg('Registrierung fehlgeschlagen: '+e.message,true);}
+
+  window.addEventListener('triangle-puzzle-save', () => schedule(750));
+  window.addEventListener('online', () => schedule(250));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) schedule(350);
   });
-  signout.addEventListener('click',async()=>{
-    try {
-      if (session) await fetch(BASE+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+session.access_token}});
-    } catch(_){}
-    session=null;localStorage.removeItem(SESSION_KEY);pass.value='';clearTimeout(timer);updateUi();
-    msg('Abgemeldet. Der bisherige Spielstand bleibt auf diesem Gerät gespeichert.');
+  window.addEventListener('storage', event => {
+    if (event.key !== SESSION_KEY && event.key !== null) return;
+    cancel();
+    session = readSession();
+    if (session) sync();
+    else status('local', localMessage);
   });
-  window.addEventListener('online',()=>schedule(250));
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden && session)schedule(350);});
-  (async function start() {
-    try { const old=JSON.parse(localStorage.getItem(SESSION_KEY)||'null'); if(old && old.user && old.refresh_token)session=old;}catch(_){}
-    updateUi();
-    if(session)await sync();
-  })();
+
+  session = readSession();
+  if (session) sync();
+  else status('local', localMessage);
 })();
