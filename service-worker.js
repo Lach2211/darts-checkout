@@ -1,6 +1,6 @@
 // Only the checkout app shell. Other projects under this path must stay independent.
 const prefix = 'darts-checkout-shell-';
-const cacheName = prefix + 'v2.0.1';
+const cacheName = prefix + 'v2.1.0';
 const root = new URL('./', self.location);
 const shell = ['index.html','checkout.mjs','engine.mjs','visit.mjs','board.mjs','style.css',
   'manifest.webmanifest','icons/checkout.svg','icons/grain.png','icons/icon-180.png',
@@ -9,7 +9,7 @@ const shell = ['index.html','checkout.mjs','engine.mjs','visit.mjs','board.mjs',
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(shell.map(url => new Request(url, {cache:'reload'})))));
+    cache.addAll(shell.map(url => new Request(url, {cache:'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

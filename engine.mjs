@@ -146,3 +146,64 @@ export function routes(score, mode, darts = 3, favorites = []) {
   }
   return [...top, ...paths.filter(p => !top.has(p))];
 }
+
+// Für jede Punktesumme den einfachsten Stellweg mit genau 1–3 Darts
+// vorberechnen. Auch Doppel als Stellwurf zulassen, z. B. D11 für 22 Punkte.
+const setupTotals = [new Map([[0, {path:[], cost:0}]])];
+for (let n = 1; n <= 3; n++) {
+  const best = new Map();
+  for (const [points, partial] of setupTotals[n-1]) {
+    for (const field of prep) {
+      const sum = points + field.val;
+      const cost = partial.cost + setupCost(field);
+      if (best.has(sum) && best.get(sum).cost <= cost) continue;
+      // Schmale Felder zuerst. Nach einem Single lässt sich noch umplanen.
+      const path = [...partial.path, field].sort((a,b) => b.val - a.val);
+      best.set(sum, {path, cost});
+    }
+  }
+  setupTotals.push(best);
+}
+
+export function setupRoutes(score, mode, darts, favorites = []) {
+  if (!finishes.has(mode) || !Number.isInteger(score) || score < 2 || score > 999 ||
+      !Number.isInteger(darts) || darts < 1 || darts > 3 || minDarts(score,mode) <= darts) return [];
+  const totals = setupTotals[darts];
+  const options = [];
+  for (const target of doubles) {
+    const setup = totals.get(score - target.val);
+    if (!setup) continue;
+    const rank = favorites.indexOf(target.name === 'Bull' ? 'D25' : target.name);
+    const narrow = setup.path.filter(d => d.name[0] !== 'S' || d.name === 'SB').length;
+    options.push({path:setup.path, rest:target.val, target, rank, narrow,
+      cost:setup.cost + 1.5 * endCost(target)});
+  }
+  if (options.length) {
+    // Unter den erreichbaren Favoriten zuerst große Singles, bei gleich
+    // vielen schmalen Feldern die persönliche Reihenfolge entscheiden lassen.
+    options.sort((a,b) => {
+      if ((a.rank >= 0) !== (b.rank >= 0)) return a.rank >= 0 ? -1 : 1;
+      if (a.rank >= 0) return a.narrow - b.narrow || a.rank - b.rank;
+      return a.cost - b.cost;
+    });
+    // Bei anspruchsvollen Favoriten auch einen einfachen Weg sichtbar lassen.
+    const easy = options.findIndex(o => !o.narrow && o.target.name !== 'Bull');
+    if (easy > 2) options.splice(2, 0, options.splice(easy,1)[0]);
+    return options.map(({path,rest,target}) => ({path,rest,target}));
+  }
+
+  // Wenn kein Doppel direkt übrig bleiben kann, Bogeys vermeiden.
+  // Bei gleich kurzen Finishes ein großes Single zum Lieblingsdoppel vorziehen.
+  const possible = [];
+  const desired = favorites.map(name => doubles.find(d =>
+    d.name === (name === 'D25' ? 'Bull' : name))).filter(Boolean);
+  for (const [sum, {path}] of totals) {
+    const rest = score - sum;
+    if (rest < 2) continue;
+    const needed = minDarts(rest, mode);
+    const rank = desired.findIndex(d => rest > d.val && rest <= d.val + 20);
+    possible.push({path, rest, target:null, needed, rank:rank < 0 ? Infinity : rank});
+  }
+  possible.sort((a,b) => a.needed - b.needed || a.rank - b.rank || a.rest - b.rest);
+  return possible.slice(0,3).map(({path,rest,target}) => ({path,rest,target}));
+}

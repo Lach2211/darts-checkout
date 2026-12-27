@@ -364,3 +364,26 @@ dialog.wide{width:min(95vw,780px)}
 #loadMore{margin:18px auto 0}
 .list-button>strong{font:700 29px var(--sport);min-width:44px}
 @media (max-width:540px){.quick{gap:4px}.quick .tool{font-size:12px;min-height:38px;border-radius:8px}}
+
+/* The next visit is deliberately separate from this visit's numbered throws. */
+.leave{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:12px 0 0;margin-top:8px;border-top:1px dashed #54565f;color:#c0c1cb;font-size:14px}
+.leave b{display:flex;align-items:center;gap:6px;color:var(--success);font:700 33px/1.1 var(--sport);white-space:nowrap}
+.leave .i,.setup-choice .fav-icon{width:15px;height:15px}
+.setup-choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.setup-choice>span:last-child{display:flex;gap:6px;align-items:center;color:#c7c9d1;font-size:13px;font-weight:400}
+.setup-choice .path{padding:0;font-size:25px}
+@media (max-width:900px), (max-width:1200px) and (max-height:540px) {
+  .leave{padding-top:6px;margin-top:4px;gap:4px;font-size:12px;line-height:1.15}
+  .leave b{font-size:23px}
+  .choice .setup-choice{align-items:center;margin:auto}
+  .setting .step{min-height:0}
+}
+@media (max-width:540px), (max-width:719px) and (max-height:540px) {
+  .leave{font-size:11px}
+  .leave b{font-size:21px;gap:3px}
+  .leave .i,.setup-choice .fav-icon{width:12px;height:12px}
+  .setup-choice>span:last-child{font-size:12px;gap:3px}
+  .choice .setup-choice .path{font-size:20px}
+  .setting .step strong{font-size:27px}
+}

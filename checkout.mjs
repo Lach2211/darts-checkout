@@ -1,5 +1,5 @@
 import { begin, record } from './visit.mjs';
-import { routes, minDarts } from './engine.mjs';
+import { routes, minDarts, setupRoutes } from './engine.mjs';
 import { mountBoard } from './board.mjs';
 
 const $ = id => document.getElementById(id);
@@ -40,7 +40,7 @@ let history = (Array.isArray(savedHistory) ? savedHistory : []).filter(item =>
   [1,2,3].includes(item.darts) && isMode(item.mode)).slice(0,20);
 let state = begin(121);
 const undo = [];
-let paths = [], selected = 0, replace = true, entryTimer, toastTimer;
+let plans = [], selected = 0, replace = true, entryTimer, toastTimer;
 const board = mountBoard($('board'), name => { if (!mobile.matches && !dialog.open) hit(name); });
 $('board').addEventListener('click', () => { if (mobile.matches && !dialog.open) showBoard(); });
 $('mobileBoard').onclick = () => showBoard();
@@ -85,32 +85,54 @@ function input(key) {
   // No Enter needed. After a pause the next digit starts a new entry.
   entryTimer = setTimeout(() => { replace = true; remember(); }, 2300);
 }
-function recalculate(continueWith = []) {
-  paths = routes(state.score, mode, state.darts, favorites);
+function recalculate(continueWith = null) {
+  const {score,darts} = state;
+  plans = routes(score,mode,darts,favorites).map(path => ({path,rest:0,target:null}));
+  if (!plans.length) plans = setupRoutes(score,mode,darts,favorites);
   selected = 0;
-  if (continueWith.length) {
-    const found = paths.findIndex(path => path.length === continueWith.length &&
-      path.every((dart,i) => dart === continueWith[i]));
-    // A previously chosen second double may be suppressed as an opening dart.
-    selected = found >= 0 ? found : paths.push(continueWith)-1;
+  if (continueWith?.path.length && plans.length && !!continueWith.rest === !!plans[0].rest) {
+    const found = plans.findIndex(({path}) => path.length === continueWith.path.length &&
+      path.every((dart,i) => dart === continueWith.path[i]));
+    // A previous second double may be suppressed as an opening dart.
+    selected = found >= 0 ? found : plans.push(continueWith)-1;
   }
   render();
 }
-function currentPath() { return paths[selected] || []; }
 function pickPath(index) {
-  if (!paths[index]) return;
+  if (!plans[index]) return;
   stopEntry();
   selected = index;
   remember();
   render();
 }
-function pathHTML(path) {
-  const star = favorites.includes(asName(path.at(-1).name)) ? icon('star','fav-icon') : '';
-  return `<span class="path">${path.map(d => d.name).join(icon('arrow'))}${star}</span>`;
+function isFavorite(field) {
+  return field && favorites.includes(asName(field.name));
+}
+function pathHTML({path, rest, target}) {
+  const star = isFavorite(rest ? target : path.at(-1)) ? icon('star','fav-icon') : '';
+  const throws = path.map(d => d.name).join(icon('arrow'));
+  if (!rest) return `<span class="path">${throws}${star}</span>`;
+  return `<span class="setup-choice"><span class="path">${throws}</span>
+    <span>${rest} Rest${target ? ' · ' + target.name : ''}${star}</span></span>`;
+}
+function describePlan({path,rest,target}) {
+  const names = path.map(d=>d.name).join(', ');
+  if (!rest) return names;
+  return 'Stellen mit ' + names + '. Nächste Aufnahme mit ' + rest + ' Rest' +
+    (target ? ' auf ' + target.name : '');
+}
+function planHeading(plan) {
+  if (state.won) return 'Checkout';
+  if (!plan) return 'Restpunkte';
+  if (!plan.rest) return selected ? 'Dein Weg' : 'Empfehlung';
+  if (state.score <= (mode === 'DO' ? 170 : 180) && !Number.isFinite(minDarts(state.score,mode))) return 'Bogey · Stellen';
+  if (!plan.target && !Number.isFinite(minDarts(plan.rest,mode))) return 'Punkte sammeln';
+  return state.darts === 1 ? 'Stellwurf' : 'Stellweg';
 }
 function render() {
   const {score,darts,won} = state;
-  const path = currentPath();
+  const plan = plans[selected];
+  const path = plan?.path || [];
   for (const b of all('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   for (const b of all('[data-darts]')) {
     b.setAttribute('aria-pressed', !won && Number(b.dataset.darts) === darts);
@@ -121,21 +143,22 @@ function render() {
   $('score').setAttribute('aria-label', score + ' Restpunkte. Score löschen');
   $('favorites').classList.toggle('active', !!favorites.length);
   $('favorites').title = 'Lieblingsdoppel' + (favorites.length ? ' · ' + favorites.map(display).join(' · ') : '');
-  $('headline').textContent = won ? 'Checkout' : !path.length ? 'Restpunkte' : selected ? 'Dein Weg' : 'Empfehlung';
+  $('headline').textContent = planHeading(plan);
   $('hit').disabled = $('miss').disabled = !score || (score === 1 && mode !== 'SO');
   $('undo').hidden = !undo.length;
   $('hit').hidden = $('miss').hidden = won;
-  $('steps').innerHTML = path.length ? stepHTML(path) : messageHTML();
+  $('steps').classList.toggle('setting', !!plan?.rest);
+  $('steps').innerHTML = plan ? stepHTML(path) + leaveHTML(plan) : messageHTML();
   board.show(path);
-  const others = paths.map((_,i) => i).filter(i => i !== selected).slice(0,2);
-  $('altTitle').textContent = others.length ? 'Weitere Wege' : won ? 'Nächste Runde' : 'Schnellauswahl';
-  $('more').hidden = paths.length <= 3;
-  $('more').querySelector('span').textContent = 'Alle Wege (' + paths.length + ')';
+  const others = plans.map((_,i) => i).filter(i => i !== selected).slice(0,2);
+  $('altTitle').textContent = others.length ? (plan.rest ? 'Alternativen' : 'Weitere Wege') : won ? 'Nächste Runde' : 'Schnellauswahl';
+  $('more').hidden = plans.length <= 3;
+  $('more').querySelector('span').textContent = 'Alle Wege (' + plans.length + ')';
   $('choices').innerHTML = others.length ? others.map(i =>
-    `<button class="choice" data-route="${i}" aria-label="Weg wählen · ${paths[i].map(d=>d.name).join(', ')}">${pathHTML(paths[i])}${icon('arrow')}</button>`
+    `<button class="choice" data-route="${i}" aria-label="Weg wählen · ${describePlan(plans[i])}">${pathHTML(plans[i])}${icon('arrow')}</button>`
   ).join('') : `<div class="quick">${[32,40,60,81,100,121,170].map(n=>`<button class="tool" data-quick="${n}">${n}</button>`).join('')}</div>`;
   $('announcement').textContent = modes[mode] + ', ' + score + ' Rest, ' +
-    (path.length ? dartLabel(darts) + ' verfügbar. ' + path.map(d=>d.name).join(', ') : $('steps').innerText);
+    (plan ? dartLabel(darts) + ' verfügbar. ' + describePlan(plan) : $('steps').innerText);
 }
 function stepHTML(path) {
   let rest = state.score;
@@ -148,29 +171,19 @@ function stepHTML(path) {
     </div>`;
   }).join('');
 }
+function leaveHTML({rest,target}) {
+  if (!rest) return '';
+  const star = isFavorite(target) ? icon('star','fav-icon') : '';
+  const need = minDarts(rest,mode);
+  const next = target ? target.name : (need <= 3 ? dartLabel(need) : rest + ' Rest');
+  const label = !target && need <= 3 ? 'Nächstes Finish in' : 'Nächste Aufnahme';
+  return `<div class="leave"><span>${label}</span><b>${next}${star}</b></div>`;
+}
 function messageHTML() {
-  const {score,won} = state;
-  const min = minDarts(score,mode);
-  let title = 'Kein Checkout', text, action = '';
-  if (won) {
-    title = 'Game Shot!';
-    text = 'Mit ' + display(state.last) + ' gecheckt.';
-    action = '<button class="link" data-reset>Neuer Score</button>';
-  } else if (!score) {
-    title = 'Score eingeben';
-    text = 'Wähle deine Restpunkte über die Tasten oder die Übersicht.';
-  } else if (score === 1 && mode !== 'SO') {
-    text = 'Bei ' + modes[mode] + ' brauchst du mindestens 2 Restpunkte.';
-  } else if (min <= 3) {
-    text = 'Für ' + score + ' Rest brauchst du mindestens ' + dartLabel(min) + '.';
-    action = '<button class="link" data-fresh>Mit 3 Darts anzeigen</button>';
-  } else if (score > (mode==='DO' ? 170 : 180)) {
-    text = 'Bei ' + modes[mode] + ' kannst du höchstens ' + (mode==='DO' ? 170 : 180) + ' Punkte checken.';
-  } else {
-    title = 'Bogey-Zahl';
-    text = score + ' ist bei ' + modes[mode] + ' auch mit 3 Darts nicht zu checken.';
-  }
-  return `<div class="empty ${won?'win':''}"><h3>${title}</h3><p>${text}</p>${action}</div>`;
+  if (state.won) return `<div class="empty win"><h3>Game Shot!</h3><p>Mit ${display(state.last)} gecheckt.</p>
+    <button class="link" data-reset>Neuer Score</button></div>`;
+  if (!state.score) return '<div class="empty"><h3>Score eingeben</h3><p>Wähle deine Restpunkte über die Tasten oder die Übersicht.</p></div>';
+  return `<div class="empty"><h3>Kein Checkout</h3><p>Bei ${modes[mode]} brauchst du mindestens 2 Restpunkte.</p></div>`;
 }
 
 function hit(name) {
@@ -179,30 +192,36 @@ function hit(name) {
   if (dialog.open) dialog.close();
   stopEntry();
   remember();
-  undo.push({state, path:currentPath()});
+  const plan = plans[selected];
+  undo.push({state, plan});
   if (undo.length > 30) undo.shift();
-  const path = currentPath();
   const label = name==='Miss' ? 'Fehlwurf' : name;
   state = next.state;
   if (next.result === 'bust') notify('Überworfen · zurück auf ' + state.start);
   else if (next.result === 'win') $('toast').hidden = true;
   else if (next.result === 'new') notify(label + ' · neue Aufnahme mit ' + state.score + ' Rest');
   else notify(label + ' · ' + state.score + ' Rest');
-  // Stay on the displayed route when the player hit the requested field.
-  recalculate(path[0]?.name === name ? path.slice(1) : []);
+  // Keep the selected route on a hit. The double only becomes a throw
+  // once the next visit has actually begun.
+  let continuation = null;
+  if (plan?.path[0].name === name) {
+    if (next.result === 'next') continuation = {...plan, path:plan.path.slice(1)};
+    if (next.result === 'new' && plan.target)
+      continuation = {path:[plan.target], rest:0, target:null};
+  }
+  recalculate(continuation);
 }
 function undoHit() {
   if (!undo.length) return;
   const last = undo.pop();
   state = last.state;
-  recalculate(last.path);
+  recalculate(last.plan);
   notify('Wurf zurückgenommen');
 }
 $('steps').addEventListener('pointerover', e => board.focus(e.target.closest('[data-aim]')?.dataset.aim));
 $('steps').addEventListener('pointerleave', () => board.focus(null));
 $('steps').onclick = e => {
   if (e.target.closest('[data-reset]')) input('C');
-  if (e.target.closest('[data-fresh]')) setScore(state.score,3);
 };
 $('choices').onclick = e => {
   const button = e.target.closest('button');
@@ -283,16 +302,20 @@ $('more').onclick = () => {
   const pageSize = 60;
   let loaded = 0;
   function addPage() {
-    const end = Math.min(loaded+pageSize, paths.length);
+    const end = Math.min(loaded+pageSize, plans.length);
     let html = '';
     for (let i=loaded;i<end;i++)
-      html += `<button class="list-button ${selected===i?'selected':''}" data-index="${i}">${pathHTML(paths[i])}${icon(i===selected?'check':'arrow')}</button>`;
+      html += `<button class="list-button ${selected===i?'selected':''}" data-index="${i}">${pathHTML(plans[i])}${icon(i===selected?'check':'arrow')}</button>`;
     $('pathList').insertAdjacentHTML('beforeend',html);
     loaded = end;
-    $('loadMore').hidden = loaded === paths.length;
-    $('loadMore').textContent = 'Weitere Wege (' + (paths.length-loaded) + ')';
+    $('loadMore').hidden = loaded === plans.length;
+    $('loadMore').textContent = 'Weitere Wege (' + (plans.length-loaded) + ')';
   }
-  openModal('Alle Wege für ' + state.score, `<p class="hint">${paths.length} Wege · ${modes[mode]} · bis zu ${dartLabel(state.darts)}</p>
+  const setting = plans[0]?.rest;
+  const title = setting ? 'Stellwege für ' : 'Alle Wege für ';
+  const hint = setting ? 'Das angezeigte Doppel spielst du in der nächsten Aufnahme.' :
+    plans.length + ' Wege · ' + modes[mode] + ' · bis zu ' + dartLabel(state.darts);
+  openModal(title + state.score, `<p class="hint">${hint}</p>
     <div id="pathList" class="more-grid"></div><button id="loadMore" class="link"></button>`, b => {
     if (b.id === 'loadMore') addPage();
     else { pickPath(Number(b.dataset.index)); dialog.close(); }
@@ -400,6 +423,9 @@ $('help').onclick = () => openModal('So geht’s', `
   <p class="hint">Die gelben Zahlen zeigen die Reihenfolge. Mehrere Zahlen auf einer Markierung bedeuten mehrere Würfe auf dasselbe Feld. S steht für Single, D für Double, T für Triple, SB für das äußere Bull (25) und Bull für die Mitte (50).</p>
   <h3>Deinen Weg wählen</h3>
   <p class="hint">Die Empfehlung berücksichtigt übliche Wege, direkte Finishes und deine Lieblingsdoppel. Alternative Wege kannst du antippen. Gleiche Kombinationen in anderer Reihenfolge und unnötig schwierige Vorbereitungswürfe sind zusammengefasst.</p>
+  <h3>Auf ein Doppel stellen</h3>
+  <p class="hint">Reichen deine Darts nicht mehr zum Checken, zeigt die Scheibe nur die Stellwürfe für diese Aufnahme. Unter „Nächste Aufnahme“ siehst du das Doppel, das danach übrig bleibt. Bei 56 Rest und einem Dart lässt dir S16 die D20 und S20 die D18.</p>
+  <p class="hint">Unter deinen erreichbaren Lieblingsdoppeln haben Wege mit großen Singlefeldern Vorrang. Bei gleich vielen schwierigen Feldern zählt deine Reihenfolge. Ist kein Lieblingsdoppel möglich, schlägt der Rechner ein anderes Doppel oder einen spielbaren Rest vor.</p>
   <h3>Jeden Dart mitrechnen</h3>
   <p class="hint">Trage den Treffer über die Scheibe oder die Tasten ein. Ein Fehlwurf zählt null Punkte. Nach dem letzten Dart beginnt eine neue Aufnahme. Beim Überwerfen gilt der Stand zu Beginn der Aufnahme. Wenn du mitten in einer Aufnahme einsteigst, ist das der eingegebene Rest. Mit dem Zurück-Pfeil machst du einen Wurf rückgängig.</p>
   <h3>Tastatur und Speicher</h3>
