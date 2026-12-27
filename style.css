@@ -407,3 +407,6 @@ dialog.wide{width:min(95vw,780px)}
   .single-preview strong{font-size:12px}
   .variant small{font-size:11px}
 }
+
+
+.live-entry{display:inline-flex;align-items:center;text-decoration:none;color:inherit;gap:.45rem;white-space:nowrap}.live-entry:hover{color:var(--accent,#ff6565)}
