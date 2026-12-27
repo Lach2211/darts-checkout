@@ -1,6 +1,6 @@
 // Only the checkout app shell. Other projects under this path must stay independent.
 const prefix = 'darts-checkout-shell-';
-const cacheName = prefix + 'v2.1.0';
+const cacheName = prefix + 'v2.2.0';
 const root = new URL('./', self.location);
 const shell = ['index.html','checkout.mjs','engine.mjs','visit.mjs','board.mjs','style.css',
   'manifest.webmanifest','icons/checkout.svg','icons/grain.png','icons/icon-180.png',

@@ -1,4 +1,4 @@
-import { begin, record } from './visit.mjs';
+import { begin, record, singlePreview } from './visit.mjs';
 import { routes, minDarts, setupRoutes } from './engine.mjs';
 import { mountBoard } from './board.mjs';
 
@@ -121,6 +121,55 @@ function describePlan({path,rest,target}) {
   return 'Stellen mit ' + names + '. Nächste Aufnahme mit ' + rest + ' Rest' +
     (target ? ' auf ' + target.name : '');
 }
+function previewText(preview) {
+  if (preview.result === 'bust') return 'Überworfen';
+  if (preview.result === 'new') return 'Neue Aufnahme';
+  const {path,rest,target} = preview.plan;
+  const next = path.map(d => d.name).join(' → ');
+  if (!rest) return next;
+  if (path.length > 1) return 'Stellen mit ' + path[0].name;
+  return next + (target ? ' für ' + target.name : ' auf ' + rest + ' Rest');
+}
+function previewHTML(preview) {
+  if (!preview) return '';
+  const {single,score} = preview;
+  return `<div class="single-preview"><span>Bei <b>${single.name}</b> · ${score} Rest</span>
+    <strong>${previewText(preview)}</strong></div>`;
+}
+// Zusätzlich zum Lieblingsdoppel einen gleich kurzen, gängigen Weg zeigen,
+// etwa T20 → D5 bei 70, wenn der Spieler T10 → D20 bevorzugt.
+function alternatives(plan) {
+  const indices = plans.map((_,i) => i).filter(i => i !== selected);
+  if (indices.length <= 2 || plan.rest || selected) return indices.slice(0,2);
+  if (favorites.length) {
+    const [standard] = routes(state.score,mode,state.darts);
+    const other = indices.find(i => plans[i].path.length === standard.length &&
+      standard.every((dart,j) => dart === plans[i].path[j]));
+    if (other !== undefined) return [other, indices.find(i => i !== other)];
+  }
+  // Bei gleicher Länge verschiedene Schlussfelder anbieten.
+  const picks = [];
+  const used = new Set([plan.path.at(-1)]);
+  while (picks.length < 2) {
+    const length = plans[indices[0]].path.length;
+    const index = indices.find(i => plans[i].path.length === length &&
+      !used.has(plans[i].path.at(-1))) ?? indices[0];
+    picks.push(index);
+    used.add(plans[index].path.at(-1));
+    indices.splice(indices.indexOf(index),1);
+  }
+  return picks;
+}
+function choiceHTML(index) {
+  const plan = plans[index];
+  const preview = !plan.rest && state.darts > 1 &&
+    singlePreview(state,plan.path[0],mode,favorites);
+  const hint = preview?.plan?.rest === 0 ? 'Bei ' + preview.single.name + ' → ' + previewText(preview) : '';
+  const label = describePlan(plan) + (hint ? '. ' + hint : '');
+  const path = pathHTML(plan);
+  return `<button class="choice" data-route="${index}" aria-label="Weg wählen · ${label}">
+    ${hint ? `<span class="variant">${path}<small>${hint}</small></span>` : path}${icon('arrow')}</button>`;
+}
 function planHeading(plan) {
   if (state.won) return 'Checkout';
   if (!plan) return 'Restpunkte';
@@ -147,18 +196,19 @@ function render() {
   $('hit').disabled = $('miss').disabled = !score || (score === 1 && mode !== 'SO');
   $('undo').hidden = !undo.length;
   $('hit').hidden = $('miss').hidden = won;
-  $('steps').classList.toggle('setting', !!plan?.rest);
-  $('steps').innerHTML = plan ? stepHTML(path) + leaveHTML(plan) : messageHTML();
+  const preview = plan && !(plan.rest && path.length === 3) && singlePreview(state,path[0],mode,favorites);
+  $('steps').classList.toggle('setting', !!plan?.rest || !!preview);
+  $('steps').innerHTML = plan ? stepHTML(path) + leaveHTML(plan) + previewHTML(preview) : messageHTML();
   board.show(path);
-  const others = plans.map((_,i) => i).filter(i => i !== selected).slice(0,2);
+  const others = alternatives(plan);
   $('altTitle').textContent = others.length ? (plan.rest ? 'Alternativen' : 'Weitere Wege') : won ? 'Nächste Runde' : 'Schnellauswahl';
   $('more').hidden = plans.length <= 3;
   $('more').querySelector('span').textContent = 'Alle Wege (' + plans.length + ')';
-  $('choices').innerHTML = others.length ? others.map(i =>
-    `<button class="choice" data-route="${i}" aria-label="Weg wählen · ${describePlan(plans[i])}">${pathHTML(plans[i])}${icon('arrow')}</button>`
-  ).join('') : `<div class="quick">${[32,40,60,81,100,121,170].map(n=>`<button class="tool" data-quick="${n}">${n}</button>`).join('')}</div>`;
+  $('choices').innerHTML = others.length ? others.map(choiceHTML).join('') :
+    `<div class="quick">${[32,40,60,81,100,121,170].map(n=>`<button class="tool" data-quick="${n}">${n}</button>`).join('')}</div>`;
   $('announcement').textContent = modes[mode] + ', ' + score + ' Rest, ' +
-    (plan ? dartLabel(darts) + ' verfügbar. ' + describePlan(plan) : $('steps').innerText);
+    (plan ? dartLabel(darts) + ' verfügbar. ' + describePlan(plan) : $('steps').innerText) +
+    (preview ? '. Bei ' + preview.single.name + ', ' + preview.score + ' Rest. ' + previewText(preview) : '');
 }
 function stepHTML(path) {
   let rest = state.score;
@@ -335,7 +385,7 @@ $('favorites').onclick = () => {
     $('resetFav').disabled = !favorites.length;
   }
   openModal('Lieblingsdoppel',`
-    <p class="hint">Wähle bis zu drei Doppel in deiner Wunschreihenfolge. Tippe ein markiertes Doppel erneut an, um es zu entfernen. Direkte Finishes bleiben vorn.</p>
+    <p class="hint">Wähle bis zu drei Doppel in deiner Wunschreihenfolge. Die kürzesten Checkouts stehen immer vorn. Bei gleicher Dartzahl zählt deine Reihenfolge. Zum Entfernen erneut antippen.</p>
     <div id="favList" class="fav-label" role="status"></div>
     <div class="pick-grid">${doubles.map(f=>`<button data-fav="${f}"></button>`).join('')}</div>
     <div class="dialog-row"><button id="resetFav" class="link">Zurücksetzen</button><button id="done" class="tool solid">Fertig</button></div>`, b => {
@@ -422,7 +472,8 @@ $('help').onclick = () => openModal('So geht’s', `
   <h3>Die Scheibe lesen</h3>
   <p class="hint">Die gelben Zahlen zeigen die Reihenfolge. Mehrere Zahlen auf einer Markierung bedeuten mehrere Würfe auf dasselbe Feld. S steht für Single, D für Double, T für Triple, SB für das äußere Bull (25) und Bull für die Mitte (50).</p>
   <h3>Deinen Weg wählen</h3>
-  <p class="hint">Die Empfehlung berücksichtigt übliche Wege, direkte Finishes und deine Lieblingsdoppel. Alternative Wege kannst du antippen. Gleiche Kombinationen in anderer Reihenfolge und unnötig schwierige Vorbereitungswürfe sind zusammengefasst.</p>
+  <p class="hint">Der kürzeste Weg steht vorn. Bei gleicher Dartzahl zählen zuerst deine Lieblingsdoppel in der gewählten Reihenfolge. Danach prüft die App, ob dir bei einem Single noch ein Finish bleibt. Die Vorschau unter dem Weg zeigt, wie es bei diesem Treffer weitergeht.</p>
+  <p class="hint">Tippe eine Alternative an, um sie auf dem Board zu sehen. Bei 70 mit zwei Darts führt T20 auf D5. Triffst du S20, kannst du noch mit Bull checken. Ohne Favoriten siehst du die taktische Empfehlung direkt oben.</p>
   <h3>Auf ein Doppel stellen</h3>
   <p class="hint">Reichen deine Darts nicht mehr zum Checken, zeigt die Scheibe nur die Stellwürfe für diese Aufnahme. Unter „Nächste Aufnahme“ siehst du das Doppel, das danach übrig bleibt. Bei 56 Rest und einem Dart lässt dir S16 die D20 und S20 die D18.</p>
   <p class="hint">Unter deinen erreichbaren Lieblingsdoppeln haben Wege mit großen Singlefeldern Vorrang. Bei gleich vielen schwierigen Feldern zählt deine Reihenfolge. Ist kein Lieblingsdoppel möglich, schlägt der Rechner ein anderes Doppel oder einen spielbaren Rest vor.</p>

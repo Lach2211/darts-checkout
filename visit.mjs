@@ -1,4 +1,4 @@
-import { fields } from './engine.mjs';
+import { fields, routes, setupRoutes, singleFor } from './engine.mjs';
 
 const value = new Map(fields.map(f => [f.name, f.val]));
 value.set('Miss', 0);
@@ -19,4 +19,20 @@ export function record(state, name, mode) {
     return {state:{...state, score:0, darts:state.darts-1, won:true, last:name}, result:'win'};
   if (state.darts === 1) return {state:begin(rest), result:'new'};
   return {state:{...state, score:rest, darts:state.darts-1}, result:'next'};
+}
+
+// Vorschau und tatsächlicher Treffer verwenden dieselben Regeln für Rest,
+// Überwerfen, neue Aufnahmen und Lieblingsdoppel. Kein Eintrag im Verlauf.
+export function singlePreview(state, aim, mode, favorites = []) {
+  const single = singleFor(aim);
+  if (!single) return null;
+  const next = record(state, single.name, mode);
+  if (next.result === 'ignored') return null;
+  const {score, darts} = next.state;
+  const preview = {single, score, result:next.result};
+  if (next.result !== 'next') return preview;
+  const finish = routes(score, mode, darts, favorites)[0];
+  const plan = finish ? {path:finish, rest:0, target:null} :
+    setupRoutes(score, mode, darts, favorites)[0];
+  return {...preview, plan};
 }

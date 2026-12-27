@@ -67,9 +67,26 @@ function endCost({ name, val }) {
   return 9 + (60 - val) / 5;
 }
 
-function losesFinish(score, mode, first) {
-  if (first.name[0] !== 'T' || score > (mode === 'DO' ? 130 : 140)) return false;
-  return minDarts(score - first.val / 3, mode) > 2;
+// Das breite Feld im selben Sektor. Beim Bull entspricht das dem äußeren Ring.
+export function singleFor(field) {
+  if (!field || field.name[0] === 'S') return null;
+  if (field.name === 'Bull') return singles.at(-1);
+  return singles[Number(field.name.slice(1)) - 1];
+}
+
+// Für jeden Vorbereitungswurf mit der tatsächlich übrigen Dartzahl prüfen.
+// Auch nach einem Treffer im ersten Triple kann das zweite Single wichtig sein.
+// Ein verlorenes Finish am ersten Dart wiegt schwerer als am zweiten.
+function risk(score, mode, darts, setup) {
+  let loss = 0;
+  for (const field of setup) {
+    --darts;
+    // Beim Zielen auf 25 ist auch der versehentliche Treffer der 50 relevant.
+    const miss = field.name === 'SB' ? doubles.at(-1) : singleFor(field);
+    if (miss && minDarts(score - miss.val, mode) > darts) loss += darts;
+    score -= field.val;
+  }
+  return loss;
 }
 
 // Gängige Wege bei mehreren ähnlich attraktiven Kombinationen. Die Werte
@@ -79,72 +96,64 @@ const preferred = {
   65: 'SB D20', 66: 'T10 D18', 67: 'T17 D8', 68: 'T20 D4',
   69: 'T19 D6', 70: 'T18 D8', 71: 'T13 D16', 72: 'T16 D12',
   73: 'T19 D8', 74: 'T14 D16', 75: 'T17 D12', 76: 'T20 D8',
-  77: 'T19 D10', 78: 'T18 D12', 79: 'T13 D20', 80: 'T20 D10',
-  81: 'T19 D12', 82: 'T14 D20', 83: 'T17 D16', 84: 'T20 D12',
-  85: 'T15 D20', 86: 'T18 D16', 87: 'T17 D18', 88: 'T16 D20',
-  89: 'T19 D16', 90: 'T18 D18', 99: 'T19 S10 D16',
+  77: 'T19 D10', 78: 'T18 D12', 79: 'T19 D11', 80: 'T20 D10',
+  81: 'T19 D12', 82: 'Bull D16', 83: 'T17 D16', 84: 'T20 D12',
+  85: 'T15 D20', 86: 'T18 D16', 87: 'T17 D18', 88: 'T20 D14',
+  89: 'T19 D16', 90: 'T20 D15', 99: 'T19 S10 D16',
   101: 'T20 S9 D16', 104: 'T18 S18 D16', 107: 'T19 S10 D20',
   110: 'T20 S10 D20', 113: 'T19 S16 D20', 115: 'T19 S18 D20',
-  119: 'T19 T10 D16', 120: 'T20 S20 D20', 121: 'T20 T11 D14', 122: 'T18 T20 D4',
-  123: 'T19 T16 D9', 124: 'T20 T16 D8', 125: 'SB T20 D20',
+  119: 'T19 T12 D13', 120: 'T20 S20 D20', 121: 'T20 T11 D14', 122: 'T18 T18 D7',
+  123: 'T19 T16 D9', 124: 'T20 T14 D11', 125: 'SB T20 D20',
   126: 'T19 T19 D6', 127: 'T20 T17 D8', 128: 'T18 T14 D16',
-  129: 'T19 T16 D12', 130: 'T20 T18 D8', 132: 'Bull T14 D20',
+  129: 'T19 T16 D12', 130: 'T20 T20 D5', 132: 'Bull T14 D20',
   135: 'Bull T15 D20', 137: 'T20 T19 D10', 139: 'T20 T13 D20',
   140: 'T20 T20 D10', 142: 'T20 T14 D20',
   145: 'T20 T15 D20', 150: 'T20 T18 D18'
 };
 
-function rate(score, mode, darts, setup, last) {
+// Mit zwei Darts gibt es nach einem Single nur noch einen Wurf.
+// Beispiel 70: T20 lässt D5, S20 lässt noch Bull.
+const twoLeft = {82: 'T14 D20', 90: 'T18 D18'};
+
+function rate(score, mode, darts, setup, last, choice, rank) {
+  let loss = risk(score, mode, darts, setup);
+  if (setup.length === 2 && canStart(setup[1])) {
+    const [a,b] = setup;
+    const reverse = [b,a];
+    const otherLoss = risk(score, mode, darts, reverse);
+    const preferredOrder = choice === b.name + ' ' + a.name + ' ' + last.name;
+    // Ein breites Single vorzuziehen verschiebt das Triple-Risiko nur.
+    if ((otherLoss < loss && (singleFor(b) || b.name === 'SB')) || (otherLoss === loss && preferredOrder)) {
+      setup = reverse;
+      loss = otherLoss;
+    }
+  }
   const path = [...setup, last];
   let cost = endCost(last);
   for (const f of setup) cost += setupCost(f);
-  const choice = mode === 'DO' && preferred[score];
-  if (setup.length === 2) {
-    const [a, b] = setup;
-    const reverse = choice && choice === b.name + ' ' + a.name + ' ' + last.name;
-    const safer = b.name[0] === 'T' && losesFinish(score, mode, a) && !losesFinish(score, mode, b);
-    if (canStart(b) && (reverse || safer)) {
-      path[0] = b;
-      path[1] = a;
-    }
-    if (losesFinish(score, mode, path[0])) cost += 12;
-  }
+  if (setup.length === 2 && setup[0].name[0] === 'T') cost += (60 - setup[0].val) / 10;
   if (choice && path.map(f => f.name).join(' ') === choice) cost = -100;
-  // Bei 61–70 mit nur zwei Darts besteht nach dem Single noch die Chance
-  // aufs Bull, z. B. T20 → D5 bzw. S20 → Bull bei 70 Rest.
   if (mode === 'DO' && darts === 2 && score > 60 && path[0].name[0] === 'T' &&
-      score - path[0].val / 3 === 50) cost = -110;
-  return { path, cost };
+      score - singleFor(path[0]).val === 50) cost = -110;
+  return { path, rank, loss, cost };
 }
 
 export function routes(score, mode, darts = 3, favorites = []) {
   if (!Number.isInteger(darts) || darts < 1 || darts > 3 || minDarts(score, mode) > darts) return [];
+  const choice = mode === 'DO' && ((darts === 2 && twoLeft[score]) || preferred[score]);
   const ranked = [];
   for (const last of finishes.get(mode)) {
+    const index = favorites.indexOf(last.name === 'Bull' ? 'D25' : last.name);
+    const rank = index < 0 ? favorites.length : index;
     for (const setup of setups[score - last.val] ?? []) {
-      if (setup.length < darts) ranked.push(rate(score, mode, darts, setup, last));
+      if (setup.length < darts) ranked.push(rate(score, mode, darts, setup, last, choice, rank));
     }
   }
-  ranked.sort((a, b) => a.path.length - b.path.length || a.cost - b.cost);
-  const paths = ranked.map(r => r.path);
-  const top = new Set();
-
-  // Ein direktes Finish bleibt vorn. Danach pro Wunschdoppel der beste
-  // passende Weg in der gewählten Reihenfolge. D25 ist der alte Speicherwert.
-  if (paths[0]?.length === 1) top.add(paths[0]);
-  for (const favorite of favorites) {
-    if (top.size >= 3) break;
-    const target = favorite === 'D25' ? 'Bull' : favorite;
-    const hit = paths.find(p => p.at(-1).name === target);
-    if (hit) top.add(hit);
-  }
-  // Unter den besten gleich langen Optionen verschiedene Schlussfelder zeigen.
-  while (top.size < 3 && top.size < paths.length) {
-    const next = paths.find(p => !top.has(p));
-    const used = new Set([...top].map(p => p.at(-1)));
-    top.add(paths.find(p => p.length === next.length && !used.has(p.at(-1))) ?? next);
-  }
-  return [...top, ...paths.filter(p => !top.has(p))];
+  // Ein Favorit kann nie einen kürzeren Weg verdrängen. Dieselbe Reihenfolge
+  // gilt für die Empfehlung und die vollständige Liste.
+  ranked.sort((a,b) => a.path.length - b.path.length || a.rank - b.rank ||
+    a.loss - b.loss || a.cost - b.cost);
+  return ranked.map(r => r.path);
 }
 
 // Für jede Punktesumme den einfachsten Stellweg mit genau 1–3 Darts

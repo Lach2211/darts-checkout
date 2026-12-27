@@ -387,3 +387,23 @@ dialog.wide{width:min(95vw,780px)}
   .choice .setup-choice .path{font-size:20px}
   .setting .step strong{font-size:27px}
 }
+
+/* Die Vorschau gehört zum ersten Ziel, nicht zu den nummerierten Würfen. */
+.single-preview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:4px 8px;padding:12px 0 0;margin-top:8px;border-top:1px dashed #54565f;
+  font-size:14px;line-height:1.35;color:#c0c1cb}
+.single-preview b{color:var(--gold)}
+.single-preview strong{color:var(--text);font-size:16px}
+.variant{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.variant small{font-weight:400;font-size:13px;color:#c7c9d1;line-height:1.4}
+@media (max-width:900px), (max-width:1200px) and (max-height:540px) {
+  .single-preview{padding-top:5px;margin-top:4px;font-size:12px;gap:2px 6px}
+  .single-preview strong{font-size:13px}
+  .variant{align-items:center;margin:auto}
+  .variant small{font-size:12px}
+}
+@media (max-width:540px), (max-width:719px) and (max-height:540px) {
+  .single-preview{font-size:11px;line-height:1.2}
+  .single-preview strong{font-size:12px}
+  .variant small{font-size:11px}
+}
