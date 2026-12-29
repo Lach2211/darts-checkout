@@ -49,6 +49,7 @@ let state,level,board,pieces,selected,track,preview,advice,history,won,finishTim
 let seconds=0,lastTick=null,playing=false,toastTimer,storageWarning=false;
 let view,zoom=1,pan={x:0,y:0};
 const pointers=new Map();
+const mouseHints=matchMedia('(hover: hover) and (pointer: fine)');
 const prefs=Object.assign({
   sound:true,tap:true,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,
   scene:true,vibrate:false
@@ -453,6 +454,10 @@ function instruction(){
     line.textContent=p.name+' · '+(turns?`${Math.abs(turns)}× nach ${turns<0?'links':'rechts'} drehen`:'In die Markierung ziehen');
   }else if(preview&&selected&&!track){
     line.textContent=`${selected.name} · Enter zum Einsetzen`;
+  }else if(mouseHints.matches){
+    const primary=prefs.tap?icon('cw')+'Linksklick dreht rechts':icon('tap')+'Linksklick wählt aus';
+    const action=selected?(selected.opt?'Eingerastet':selected.name):icon('drag')+'Ziehen zum Einsetzen';
+    line.innerHTML=`<span>${primary}</span><b>·</b><span>${icon('ccw')}Rechtsklick dreht links</span><b>·</b><span>${action}</span>`;
   }else if(selected?.opt){
     line.textContent=`Eingerastet · ${prefs.tap?'Tippen zum Drehen':'Mit „Links“ oder „Rechts“ drehen'}`;
   }else if(selected){
@@ -672,6 +677,15 @@ function atPointer(e,pt){
   }
   return hit;
 }
+// Use a single event for both press- and release-triggered context menus.
+// Leave the browser menu available on the background and outside the game.
+svg.addEventListener('contextmenu',e=>{
+  const node=e.target.closest('.piece');
+  if(!node||e.button!==2||e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents)return;
+  e.preventDefault();
+  if(!inGame()||won||track||document.querySelector('dialog[open]'))return;
+  rotate(pieces[+node.dataset.index],-1);
+});
 svg.addEventListener('pointerdown',e=>{
   if(e.button!==0||won)return;
   e.preventDefault();

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="puzzle.css?v=4.0.0">
   <script defer src="logic.js?v=4.0.0"></script>
   <script defer src="art.js?v=4.0.0"></script>
-  <script defer src="game.js?v=4.0.0"></script>
+  <script defer src="game.js?v=4.1.0"></script>
   <script defer src="cloud.js?v=4.0.0"></script>
 </head>
 <body>
@@ -76,7 +76,7 @@
         <button id="reset" data-icon="restart" title="Level neu starten">Neustart</button>
         <button id="shuffle" data-icon="shuffle" title="Freie Teile mischen">Mischen</button>
         <div class="divider"></div>
-        <button id="ccw" data-icon="ccw" title="60° nach links drehen (Q)" aria-label="Nach links drehen">Links</button>
+        <button id="ccw" data-icon="ccw" title="60° nach links drehen (Q oder Rechtsklick auf den Stein)" aria-label="Nach links drehen">Links</button>
         <button id="cw" data-icon="cw" title="60° nach rechts drehen (E)" aria-label="Nach rechts drehen">Rechts</button>
         <div class="divider"></div>
         <button id="hint" data-icon="hint" title="Tipp anzeigen">Tipp</button>
@@ -98,13 +98,13 @@
     <label class="toggle">Soundeffekte<input type="checkbox" id="soundSwitch"></label>
     <label class="toggle">Animationen und Partikel<input type="checkbox" id="motionSwitch"></label>
     <label class="toggle">Sternenhimmel<input type="checkbox" id="sceneSwitch"></label>
-    <label class="toggle">Beim Antippen drehen<input type="checkbox" id="tapSwitch"></label>
+    <label class="toggle">Bei Tipp oder Linksklick drehen<input type="checkbox" id="tapSwitch"></label>
     <label class="toggle" hidden>Vibration beim Einrasten<input type="checkbox" id="vibrateSwitch"></label>
     <div class="actions">
       <button id="moreHelp" data-icon="help">Spielanleitung</button>
       <button id="moreFull" data-icon="full">Vollbild</button>
     </div>
-    <small>Dreiecks-Puzzle · Version 4.0.0</small>
+    <small>Dreiecks-Puzzle · Version 4.1.0</small>
   </dialog>
   <dialog id="helpModal" aria-labelledby="guideTitle">
     <div class="dialogHead"><h2 id="guideTitle">So spielst du</h2><button class="close" data-icon="close" aria-label="Schließen"></button></div>
@@ -112,7 +112,8 @@
     <h3 data-icon="grid">Schwierigkeit wechseln</h3>
     <p>Über das Haus kommst du zur Auswahl zurück. Leicht, Mittel und Schwer beginnen jeweils bei Level 1 und haben je 100 eigene Rätsel. In jeder Stufe bleibt dein letzter Versuch gespeichert.</p>
     <h3 data-icon="cw">Drehen</h3>
-    <p>Tippe auf einen Stein, um ihn um 60° zu drehen. Das geht auch direkt in der Form. Nach dem Einsetzen bleibt der Stein für „Links“ und „Rechts“ ausgewählt. Passt er nach dem Drehen nicht mehr, bleibt er dort lose liegen. Dreh ihn zurück, damit er wieder einrastet.</p>
+    <p>Ein Rechtsklick auf einen Stein dreht ihn um 60° nach links. Ein Linksklick oder Antippen dreht ihn um 60° nach rechts. Das geht auch direkt in der Form.</p>
+    <p>Du kannst den ausgewählten Stein auch mit „Links“ und „Rechts“ drehen. Passt er nach dem Drehen nicht mehr, bleibt er dort lose liegen. Dreh ihn zurück, damit er wieder einrastet.</p>
     <h3 data-icon="drag">Frei ablegen und einsetzen</h3>
     <p>Ziehe einen Stein an eine beliebige Stelle auf der Spielfläche und lass ihn dort los. Wenn eine passende Stelle aufleuchtet, rastet er beim Loslassen ein. Du kannst den Stein auch kurz gedrückt halten, um ihn auszuwählen, und dann auf eine passende Stelle tippen.</p>
     <h3 data-icon="hint">Tipps und Sterne</h3>
