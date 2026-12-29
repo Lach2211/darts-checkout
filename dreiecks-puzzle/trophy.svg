@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="360" height="288" viewBox="0 0 360 288">
+  <title>Goldener Pokal mit einem dreieckigen Amethyst</title>
+  <defs>
+    <linearGradient id="gold">
+      <stop stop-color="#b64d12"/><stop offset=".07" stop-color="#ffac27"/>
+      <stop offset=".22" stop-color="#fff5a2"/><stop offset=".36" stop-color="#ffcf41"/>
+      <stop offset=".57" stop-color="#f6a318"/><stop offset=".79" stop-color="#df660b"/>
+      <stop offset=".94" stop-color="#ffcf3d"/><stop offset="1" stop-color="#fb8b15"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#ed7811"/><stop offset=".075" stop-color="#ffe870"/>
+      <stop offset=".18" stop-color="#fffee1"/><stop offset=".28" stop-color="#ffdf54"/>
+      <stop offset=".59" stop-color="#ffb01c"/><stop offset=".86" stop-color="#ffed79"/>
+      <stop offset=".96" stop-color="#fff7a4"/><stop offset="1" stop-color="#e57212"/>
+    </linearGradient>
+    <linearGradient id="bronze" x2="0" y2="1">
+      <stop stop-color="#fffad3"/><stop offset=".15" stop-color="#ffd353"/><stop offset=".57" stop-color="#ed870d"/>
+      <stop offset=".81" stop-color="#a1400d"/><stop offset="1" stop-color="#ffad2e"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2=".95" y2=".31">
+      <stop stop-color="#fff193"/><stop offset="1" stop-color="#ff940f"/>
+    </linearGradient>
+    <linearGradient id="violet">
+      <stop stop-color="#321955"/><stop offset=".2" stop-color="#9562DC"/><stop offset=".5" stop-color="#5a3196"/>
+      <stop offset=".8" stop-color="#291A4D"/><stop offset="1" stop-color="#7641AE"/>
+    </linearGradient>
+    <linearGradient id="gem" x1=".2" x2=".6" y2="1">
+      <stop stop-color="#e5c4ff"/><stop offset=".35" stop-color="#c168ff"/>
+      <stop offset=".74" stop-color="#7921eb"/><stop offset="1" stop-color="#5010bd"/>
+    </linearGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#ffba40" stop-opacity=".81"/><stop offset=".62" stop-color="#ff9339" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#ff733a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop stop-color="white"/><stop offset=".2" stop-color="#fffbe0" stop-opacity=".87"/>
+      <stop offset=".52" stop-color="#fff288" stop-opacity=".26"/><stop offset="1" stop-color="#fff594" stop-opacity="0"/>
+    </radialGradient>
+    <path id="star" d="M0-19Q1.5-2 14 0Q1.5 2 0 19Q-1.5 2-14 0Q-1.5-2 0-19Z"/>
+    <g id="shine">
+      <circle r="30" fill="url(#glow)"/>
+      <use xlink:href="#star" fill="white" transform="scale(1.7)"/>
+    </g>
+    <g id="half">
+      <path d="M173 163 18 105l4-7ZM176 157 39 61l16-10ZM174 162 89 15l12 5ZM174 158 135 6l12 13ZM171 172 3 154l9-8ZM178 163 49 201l-11-6ZM180 158 83 255l-13-3Z" fill="#ffc76d" opacity=".14"/>
+      <g fill="#ffe582">
+        <use xlink:href="#star" transform="translate(40 79) scale(.8)"/>
+        <use xlink:href="#star" transform="translate(87 37) scale(.44)"/>
+        <use xlink:href="#star" transform="translate(110 176) scale(.44)"/>
+        <use xlink:href="#star" transform="translate(25 132) scale(.28)"/>
+        <circle cx="65" cy="48" r="2"/><circle cx="16" cy="107" r="2.4"/>
+        <circle cx="124" cy="22" r="1.8"/><circle cx="92" cy="165" r="2"/>
+        <circle cx="116" cy="211" r="1.6"/><circle cx="70" cy="235" r="2"/>
+      </g>
+      <g fill="url(#leaf)">
+        <path d="M117 246Q55 219 41 162Q54 222 117 249Z"/>
+        <path d="M44 174Q25 157 34 134Q49 154 44 174ZM54 195Q34 191 20 164Q44 173 54 195ZM69 215Q42 212 30 193Q52 194 69 215ZM88 232Q63 232 47 218Q71 215 88 232ZM111 244Q90 253 73 241Q92 236 111 244Z"/>
+        <path d="M49 183Q47 165 56 154Q62 171 49 183ZM61 207Q54 189 68 171Q74 193 61 207ZM78 221Q70 200 82 188Q88 206 78 221ZM98 237Q84 222 98 206Q104 218 98 237ZM117 245Q105 231 115 220Q124 234 117 245Z"/>
+      </g>
+      <!-- Both cast handles have a dark inner bevel and a fine polished edge. -->
+      <path d="M121 71H75Q64 71 65 84Q70 137 138 151" fill="none" stroke="#923805" stroke-width="21" stroke-linejoin="round"/>
+      <path d="M121 68H75Q63 68 65 82Q70 135 138 148" fill="none" stroke="url(#bronze)" stroke-width="17"/>
+      <path d="M121 62H75Q57 62 59 82Q61 102 73 117M73 87Q79 128 134 140" fill="none" stroke="#fff499" stroke-width="2.5"/>
+      <path d="M77 81 82 96 76 90ZM83 118 107 137 94 131Z" fill="#ffe797"/>
+    </g>
+  </defs>
+  <ellipse cx="180" cy="136" rx="178" ry="144" fill="url(#haze)"/>
+  <use xlink:href="#half"/>
+  <use xlink:href="#half" transform="translate(360) scale(-1 1)"/>
+  <use xlink:href="#star" transform="translate(180 20) scale(.7)" fill="#fff7c0"/>
+  <!-- Plinth and stem -->
+  <path d="M163 169H197L191 190 194 204 213 220H147L166 204 169 190Z" fill="url(#gold)" stroke="#ffb336" stroke-width="2"/>
+  <path d="M164 177H196L192 193 183 206 198 220H180L182 186 166 188Z" fill="#ac430d" opacity=".67"/>
+  <path d="M171 192 167 207 156 217 169 215 177 192Z" fill="#fff6ad"/>
+  <path d="M154 173H206L201 183H159Z" fill="url(#rim)" stroke="#ee7d06" stroke-width="2"/>
+  <path d="M143 213H217L234 226H126Z" fill="url(#rim)" stroke="#ffde73" stroke-width="2"/>
+  <path d="M136 225H224L231 251H129Z" fill="url(#violet)" stroke="#ffad15" stroke-width="3"/>
+  <path d="M124 221H236L232 230H128Z" fill="url(#gold)" stroke="#ffc536" stroke-width="2"/>
+  <path d="M125 222H234" stroke="#fffbd0" stroke-width="3"/>
+  <path d="M128 249H232L244 257V264H116V257Z" fill="url(#gold)" stroke="#ffce49" stroke-width="2"/>
+  <path d="M116 257H244M128 249H232" stroke="#fff9ba" stroke-width="2"/>
+  <path d="M180 231 189 239 180 247 171 239ZM157 235l5 4-5 4-5-4ZM203 235l5 4-5 4-5-4Z" fill="url(#rim)"/>
+  <!-- Faceted bowl -->
+  <path d="M100 58H260L254 104 240 138 212 165 199 176H161L148 165 120 138 106 104Z" fill="url(#gold)" stroke="#ffd049" stroke-width="2"/>
+  <path d="M101 59 122 67 106 104ZM106 104 130 116 120 138ZM120 138 158 152 161 175Z" fill="#e77109"/>
+  <path d="M118 66 137 72 130 116 120 138 106 104Z" fill="#ffdb49"/>
+  <path d="M121 71 145 69 134 110 124 121ZM125 125 142 122 154 148 132 137Z" fill="#fff8b6"/>
+  <path d="M138 70 127 113 124 79Z" fill="white" opacity=".86"/>
+  <path d="M234 71 259 59 253 103 240 138 199 175 223 122Z" fill="#c95405"/>
+  <path d="M250 67 253 103 235 123ZM216 146 240 138 202 171Z" fill="#fff293"/>
+  <path d="M234 71 245 68 223 122 210 154 205 153Z" fill="#ffbd20"/>
+  <path d="M224 124 254 102 240 138 216 146Z" fill="#ff9e13"/>
+  <path d="M130 138 180 155 223 136 199 175H161Z" fill="#ad3b05" opacity=".5"/>
+  <path d="M130 138 158 152 175 175 161 175ZM223 136 199 175H185L204 148Z" fill="#ffbe1b"/>
+  <path d="M103 57H257L255 75H105Z" fill="#c75a05" opacity=".8"/>
+  <path d="M93 48 100 42H260L267 48 264 64 257 69H103L96 64Z" fill="url(#rim)" stroke="#fff295" stroke-width="2"/>
+  <path d="M94 49H266L260 43H100Z" fill="#fff6ad"/>
+  <path d="M97 63H263L257 69H103Z" fill="#e68709"/>
+  <path d="M102 62H257M98 49H260" stroke="#fffbd2" stroke-width="2"/>
+  <!-- Amethyst and triangular bezel -->
+  <path d="M180 76 219 139 212 146H148L141 139Z" fill="#a8400b"/>
+  <path d="M180 76 218 139H142Z" fill="#fff9b4" stroke="#f59b14" stroke-width="2"/>
+  <path d="M180 84 210 134H150Z" fill="url(#gem)" stroke="#6b2461" stroke-width="2.4"/>
+  <path d="M180 85 169 121 152 133Z" fill="#dfb1ff"/>
+  <path d="M180 85 191 121 208 133Z" fill="#5623ad"/>
+  <path d="M152 133 169 121H191L208 133Z" fill="#7515cb"/>
+  <path d="M169 121 180 85 191 121Z" fill="url(#gem)"/>
+  <path d="M152 133 169 121 180 85 161 119ZM169 121H191L180 132Z" fill="#f3bcff" opacity=".7"/>
+  <use xlink:href="#shine" transform="translate(121 49)"/>
+  <use xlink:href="#shine" transform="translate(245 110) scale(.54)"/>
+  <use xlink:href="#shine" transform="translate(175 97) scale(.34)"/>
+  <use xlink:href="#shine" transform="translate(137 250) scale(.47)"/>
+  <use xlink:href="#shine" transform="translate(305 180) scale(.38)"/>
+</svg>

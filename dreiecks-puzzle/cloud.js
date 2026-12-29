@@ -1,11 +1,12 @@
-/* Supabase-Synchronisierung. Die Schlüssel und das Speicherformat bleiben mit v1 kompatibel. */
+/* Supabase-Synchronisierung. Lokale und ältere Online-Spielstände nutzen dieselbe Migration. */
 (() => {
   'use strict';
   const BASE = 'https://mbpomocjvwxjtprhqjxz.supabase.co';
   const KEY = 'sb_publishable_qtCpZ1w0pKQ2QqA56pWirg_LuCmVoHF';
   const SESSION_KEY = 'trianglePuzzleCloudSessionV1';
   const bridge = window.TriangleCloudBridge;
-  if (!bridge) return;
+  if (typeof bridge?.normalize !== 'function') return;
+  const {normalize} = bridge;
 
   const $ = id => document.getElementById(id);
   const badge = $('cloudOpen'), form = $('cloudForm'), message = $('cloudMessage');
@@ -107,26 +108,6 @@
     }
   }
 
-  function normalize(value) {
-    const data = value || {};
-    const bound = (x, min, max) => Math.min(max, Math.max(min, Math.trunc(Number(x)) || min));
-    const positive = n => Number.isFinite(Number(n)) ? Math.max(0, Number(n)) : 0;
-    const records = {};
-    for (let i = 1; i <= 50; i++) {
-      const record = data.records?.[i];
-      if (!record) continue;
-      const stars = bound(record.stars, 0, 3), best = positive(record.best);
-      if (stars || best) records[i] = { stars, best };
-    }
-    const unlocked = bound(data.unlocked, 1, 50);
-    return {
-      unlocked, records,
-      lastLevel: bound(data.lastLevel || unlocked, 1, unlocked),
-      progress: data.progress && typeof data.progress === 'object' ? data.progress : null,
-      savedAt: positive(data.savedAt)
-    };
-  }
-
   function merge(local, remote) {
     const a = normalize(local), b = normalize(remote);
     const records = { ...a.records };
@@ -138,8 +119,25 @@
         best: times.length ? Math.min(...times) : 0
       };
     }
-    const latest = a.savedAt >= b.savedAt ? a : b;
-    return { ...latest, unlocked: Math.max(a.unlocked, b.unlocked), records };
+    const [latest, older] = a.savedAt >= b.savedAt ? [a, b] : [b, a];
+    const gates = {}, runs = {};
+    const starts = Object.keys(latest.gates);
+    const active = starts.filter(start => +start <= latest.lastLevel).at(-1);
+    const progress = latest.summary ? null : latest.progress;
+    for (const start of starts) {
+      gates[start] = Math.max(a.gates[start], b.gates[start]);
+      // Nach einem Sieg bleibt der Platz für diese Schwierigkeit leer.
+      if (start === active && !progress && latest.records[latest.lastLevel]) continue;
+      const current = latest.runs[start], paused = older.runs[start];
+      // Eine bewusst gestartete Wiederholung bleibt erhalten. Alte Partien
+      // werden nur ergänzt, wenn das Level noch auf keinem Gerät gelöst ist.
+      if (current && (start === active || latest.records[current.level] || !records[current.level])) {
+        runs[start] = current;
+      } else if (paused && !records[paused.level]) {
+        runs[start] = paused;
+      }
+    }
+    return { ...latest, unlocked: Math.max(a.unlocked, b.unlocked), records, gates, runs, progress };
   }
 
   function stable(save) {
