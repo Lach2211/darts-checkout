@@ -335,11 +335,28 @@ main.menu #homeBtn{display:none}
 #potential .ico{width:1rem;height:1rem}
 #potential .ico:nth-child(2){transform:translateY(-2px) scale(1.17)}
 #tools{border-color:color-mix(in srgb,var(--tone) 24%,transparent)}
-#worlds{display:flex;justify-content:space-between;margin:1rem 0 .92rem;background:linear-gradient(transparent 49%,var(--line) 50%,transparent 52%)}
-#worlds button{position:relative;flex:0 1 auto;padding:0;width:11.5%;min-height:0;aspect-ratio:1;border:0;background:none;color:white;text-shadow:0 1px 4px #040921;isolation:isolate}
-#worlds button:before{content:'';position:absolute;inset:10%;border-radius:100%;background:radial-gradient(circle at 22% 12%,var(--planet) -10%,#132042 69%);z-index:-1;border:1px solid #c1e6ff45}
-#worlds button[aria-pressed=true]:before,#worlds button:hover:before{inset:6%;border-color:var(--planet);box-shadow:0 0 13px color-mix(in srgb,var(--planet) 48%,transparent)}
-#worlds button[aria-pressed=true]:after{content:'';position:absolute;inset:0;border:1px solid var(--planet);border-radius:100%}
+#difficultyTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem;background:#070e25a3;border:1px solid #c1e3ff26;border-radius:1.04rem;padding:.28rem}
+#difficultyTabs button{border-radius:.79rem;min-height:2.84rem;padding:.26rem .14rem;border-color:transparent;background:none;color:#b9c9e8}
+#difficultyTabs button:hover{color:var(--rank)}
+#difficultyTabs [aria-pressed=true]{color:var(--rank);background:color-mix(in srgb,var(--rank) 14%,transparent);border-color:color-mix(in srgb,var(--rank) 43%,transparent)}
+#levelsModal #records{text-align:center;margin:.8rem 0;color:#d9e3fb;font-size:.95rem;font-variant-numeric:tabular-nums}
+#worlds{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.44rem;margin:.5rem 0 1.26rem}
+#worlds button{position:relative;display:flex;align-items:center;font-size:.92rem;min-height:2.85rem;padding:.25rem .05rem;gap:.45rem;background:#90a8ff0b;font-variant-numeric:tabular-nums}
+#worlds button:before{content:'';width:.75rem;height:.75rem;border-radius:100%;background:radial-gradient(circle at 26% 20%,white -12%,var(--planet) 20%,#122047 79%);border:1px solid #c1e6ff45}
+#worlds button.locked{color:#aab8d4}
+#worlds .locked:before{opacity:.52}
+#worlds button[aria-pressed=true],#worlds button:hover{border-color:var(--planet);color:var(--planet);background:color-mix(in srgb,var(--planet) 10%,transparent)}
+#worlds button[aria-pressed=true]:before{box-shadow:0 0 10px var(--planet);opacity:1}
+#compactRank{display:none}
+@media(max-width:495px){
+  #worlds{gap:.34rem;margin-bottom:.8rem}
+  #worlds button{gap:0;flex-direction:column;min-height:3.08rem;font-size:.87rem}
+  #worlds button:before{width:.56rem;height:.56rem;margin-bottom:.24rem}
+  #levelsModal #records{margin:.5rem 0}
+}
+@media(max-width:360px) {
+  #worlds button{font-size:.77rem}
+}
 #grids h3{margin:.45rem 0 .85rem;font-size:1.27rem;color:var(--tone);justify-content:space-between}
 #grids h3 span{color:#c6d6ef;font-size:.94rem}
 .levelGrid button{min-height:6.25rem}
@@ -456,4 +473,24 @@ html.still .comet{display:none}
 @media(max-width:355px){
   main:not(.menu) h1{font-size:.98rem}
   #openLevels{width:2.55rem}
+}
+
+@media(orientation:landscape) and (max-height:560px){
+  #compactRank{display:block;color:var(--tone);font-size:.65rem;letter-spacing:.13em;text-transform:uppercase;line-height:1.2}
+  .title{flex-direction:column;gap:0}
+  #levelsModal{max-height:96dvh}
+}
+@media(orientation:landscape) and (max-height:560px) and (min-width:685px){
+  #levelsModal{width:min(96vw,59rem);padding:0 1.25rem 1rem}
+  #levelsModal[open]{display:grid;grid-template-columns:44% 1fr;column-gap:1.2rem;align-items:center}
+  #levelsModal .dialogHead{grid-column:span 2}
+  #levelsModal #difficultyTabs{grid-row:2}
+  #levelsModal #worlds{grid-row:4;margin:0;align-self:start}
+  #levelsModal #records{grid-row:3;margin:.25rem 0 .45rem}
+  #grids{grid-column:2;grid-row:2 / 5;align-self:start}
+  #grids h3{margin:0 0 .46rem}
+  #worlds button{font-size:.79rem;flex-direction:column;gap:.2rem}
+  #worlds button:before{height:.54rem;width:.54rem}
+  .levelGrid button{min-height:5.1rem;padding:.19rem .05rem;gap:.15rem}
+  .levelGrid .mini{height:1.35rem}
 }

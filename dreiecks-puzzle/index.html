@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080e27">
-  <title>Dreiecks-Puzzle · 100 Level</title>
+  <title>Dreiecks-Puzzle · 300 Level</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="puzzle.css?v=3.0.0">
-  <script defer src="logic.js?v=3.0.0"></script>
-  <script defer src="art.js?v=3.0.0"></script>
-  <script defer src="game.js?v=3.0.0"></script>
-  <script defer src="cloud.js?v=3.0.0"></script>
+  <link rel="stylesheet" href="puzzle.css?v=4.0.0">
+  <script defer src="logic.js?v=4.0.0"></script>
+  <script defer src="art.js?v=4.0.0"></script>
+  <script defer src="game.js?v=4.0.0"></script>
+  <script defer src="cloud.js?v=4.0.0"></script>
 </head>
 <body>
   <div id="universe" aria-hidden="true"><canvas id="sky"></canvas><div id="twinkle"></div></div>
@@ -29,7 +29,7 @@
     </header>
     <section id="home" aria-labelledby="homeTitle">
       <div class="welcome">
-        <div class="kicker" id="journey">100 Level · 8 Welten</div>
+        <div class="kicker" id="journey">3 × 100 Level</div>
         <h2 id="homeTitle">Wähle deine Schwierigkeit</h2>
         <div id="paths"></div>
         <button id="homeHelp" data-icon="help">So spielst du</button>
@@ -37,7 +37,7 @@
     </section>
     <section id="summit" hidden aria-labelledby="summitTitle">
       <div class="results">
-        <img class="cup" src="trophy.svg?v=3.0.0" alt="">
+        <img class="cup" src="trophy.svg?v=4.0.0" alt="">
         <div id="award" class="kicker"></div>
         <h2 id="summitTitle" tabindex="-1"></h2>
         <div class="times"><span>Level<strong id="completed"></strong></span><span>Sterne<strong id="collected"></strong></span><span>Ohne Tipp<strong id="perfect"></strong></span></div>
@@ -47,7 +47,7 @@
     </section>
     <div id="status">
       <div class="kicker" id="world"></div>
-      <div class="title"><i></i><h2 id="level">Level 1</h2><i></i></div>
+      <div class="title"><span id="compactRank"></span><i></i><h2 id="level">Level 1</h2><i></i></div>
       <div class="meta">
         <span data-icon="timer" title="Spielzeit"><span id="timer">00:00</span></span>
         <span class="divider"></span><span id="potential"></span><span class="divider"></span>
@@ -88,7 +88,8 @@
   <canvas id="fx" aria-hidden="true"></canvas>
   <dialog id="levelsModal" aria-labelledby="lvlTitle">
     <div class="dialogHead"><h2 id="lvlTitle">Levelwahl</h2><button class="close" data-icon="close" aria-label="Schließen"></button></div>
-    <p id="records"></p>
+    <div id="difficultyTabs" role="group" aria-label="Schwierigkeit"></div>
+    <p id="records" aria-live="polite"></p>
     <div id="worlds" role="group" aria-label="Welt wählen"></div>
     <div id="grids"></div>
   </dialog>
@@ -103,13 +104,13 @@
       <button id="moreHelp" data-icon="help">Spielanleitung</button>
       <button id="moreFull" data-icon="full">Vollbild</button>
     </div>
-    <small>Dreiecks-Puzzle · Version 3.0.0</small>
+    <small>Dreiecks-Puzzle · Version 4.0.0</small>
   </dialog>
   <dialog id="helpModal" aria-labelledby="guideTitle">
     <div class="dialogHead"><h2 id="guideTitle">So spielst du</h2><button class="close" data-icon="close" aria-label="Schließen"></button></div>
     <p>Fülle die leuchtende Form lückenlos mit allen Teilen. Es können mehrere Lösungen passen.</p>
     <h3 data-icon="grid">Schwierigkeit wechseln</h3>
-    <p>Über das Haus kommst du zur Auswahl zurück. Du kannst direkt mit jeder der drei Stufen beginnen. In jeder Stufe bleibt dein letzter Versuch gespeichert.</p>
+    <p>Über das Haus kommst du zur Auswahl zurück. Leicht, Mittel und Schwer beginnen jeweils bei Level 1 und haben je 100 eigene Rätsel. In jeder Stufe bleibt dein letzter Versuch gespeichert.</p>
     <h3 data-icon="cw">Drehen</h3>
     <p>Tippe auf einen Stein, um ihn um 60° zu drehen. Das geht auch direkt in der Form. Nach dem Einsetzen bleibt der Stein für „Links“ und „Rechts“ ausgewählt. Passt er nach dem Drehen nicht mehr, bleibt er dort lose liegen. Dreh ihn zurück, damit er wieder einrastet.</p>
     <h3 data-icon="drag">Frei ablegen und einsetzen</h3>
@@ -119,7 +120,7 @@
     <h3 data-icon="plus">Ansicht</h3>
     <p>Vergrößere die Form mit zwei Fingern oder dem Mausrad. Ziehe am Hintergrund, um sie zu verschieben. Ein Tipp auf die Prozentzahl zentriert die Ansicht.</p>
     <h3 data-icon="keyboard">Tastatur</h3>
-    <p>Wähle ein Teil mit Tab oder den Ziffern 1 bis 9. Die 0 wählt den zehnten Stein. Drehe mit Q und E. Die Pfeiltasten wechseln zwischen passenden Positionen. Mit Enter setzt du das Teil ein, mit Entf nimmst du es heraus. Strg + Z macht den letzten Zug rückgängig.</p>
+    <p>Wähle ein Teil mit Tab oder den Ziffern 1 bis 9. Die 0 wählt Stein 10, die Minustaste Stein 11 und die Plustaste Stein 12. Drehe mit Q und E. Die Pfeiltasten wechseln zwischen passenden Positionen. Mit Enter setzt du das Teil ein, mit Entf nimmst du es heraus. Strg + Z macht den letzten Zug rückgängig.</p>
     <button class="primary closeText">Los geht’s</button>
   </dialog>
   <dialog id="confirmModal" aria-labelledby="confirmTitle">
@@ -128,7 +129,7 @@
     <div class="actions"><button id="cancel" class="closeText">Abbrechen</button><button id="confirm" class="primary">Neu starten</button></div>
   </dialog>
   <dialog id="win" aria-labelledby="winTitle">
-    <img class="cup" src="trophy.svg?v=3.0.0" alt="" hidden>
+    <img class="cup" src="trophy.svg?v=4.0.0" alt="" hidden>
     <div id="winStars"></div>
     <h2 id="winTitle">Level geschafft!</h2>
     <p id="winMessage"></p>

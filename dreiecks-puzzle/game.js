@@ -8,23 +8,28 @@ const svg=$('game'), deck=$('pieces'), field=$('field');
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const rotation=v=>((Math.trunc(+v||0)%6)+6)%6;
 const positive=v=>Number.isFinite(+v)?Math.max(0,+v):0;
-const storageKey='trianglePuzzleCampaign50';
+const storageKey='trianglePuzzleCampaignV4';
+const oldKey='trianglePuzzleCampaign50';
 const prefKey='trianglePrefsV2';
 const main=document.querySelector('main');
 const maxLevel=window.TriangleLogic.levels.length;
+// Internal ids keep all records distinct. The UI always uses 1–100.
 const tiers=[
-  {name:'Leicht',start:1,end:20,parts:'3–4',color:'#61fff0',dark:'#046ab6'},
-  {name:'Mittel',start:21,end:50,parts:'5–6',color:'#d8a4ff',dark:'#672ce6'},
-  {name:'Schwer',start:51,end:100,parts:'7–10',color:'#ffbe66',dark:'#eb3155'}
+  {name:'Leicht',start:1,end:100,parts:'3–5',color:'#61fff0',dark:'#046ab6',scenes:[0,1,2,3,4,5,8,6,9,7]},
+  {name:'Mittel',start:101,end:200,parts:'5–8',color:'#d8a4ff',dark:'#672ce6',scenes:[2,3,8,0,9,4,1,5,6,7]},
+  {name:'Schwer',start:201,end:300,parts:'7–12',color:'#ffbe66',dark:'#eb3155',scenes:[4,5,6,1,0,3,2,8,9,7]}
 ];
 const worlds=[
-  [1,10,'Sternenmeer','#7cdcff'],[11,20,'Sonnenwind','#ffb17a'],
-  [21,35,'Polarlicht','#63fcd4'],[36,50,'Mondlicht','#bed8ff'],
-  [51,65,'Rosettennebel','#ff91d4'],[66,80,'Eisringe','#5deaff'],
-  [81,90,'Glutkern','#ff9476'],[91,100,'Supernova','#ffda7c']
+  ['Sternenmeer','#7cdcff'],['Sonnenwind','#ffb17a'],
+  ['Polarlicht','#63fcd4'],['Mondlicht','#bed8ff'],
+  ['Rosettennebel','#ff91d4'],['Eisringe','#5deaff'],
+  ['Glutkern','#ff9476'],['Supernova','#ffda7c'],
+  ['Smaragdmond','#8bffc6'],['Doppelstern','#ef9dff']
 ];
 const tierOf=n=>tiers.find(t=>n>=t.start&&n<=t.end);
-const worldOf=n=>worlds.findIndex(([a,b])=>n>=a&&n<=b);
+const local=n=>(n-1)%100+1;
+const chapter=n=>Math.floor((local(n)-1)/10);
+const worldOf=n=>tierOf(n).scenes[chapter(n)];
 const inGame=()=>!main.className;
 const palette=[
   ['Türkis','#a9fff8','#20e4dd','#00adb9','#067497'],
@@ -36,7 +41,9 @@ const palette=[
   ['Rubin','#ffb7a8','#ff655b','#ed293e','#ac1231'],
   ['Eisblau','#ffffff','#c3ebff','#86aed8','#4b5caa'],
   ['Bernstein','#fffdd1','#fff255','#e4bc26','#a57908'],
-  ['Jade','#c3ffdc','#30eb9e','#0caf73','#007a5c']
+  ['Jade','#c3ffdc','#30eb9e','#0caf73','#007a5c'],
+  ['Kupfer','#ffdab9','#ff9957','#d85f24','#9a3721'],
+  ['Flieder','#ffe6f4','#eeadff','#c057ed','#8b38a0']
 ];
 let state,level,board,pieces,selected,track,preview,advice,history,won,finishTimeout;
 let seconds=0,lastTick=null,playing=false,toastTimer,storageWarning=false;
@@ -55,9 +62,32 @@ function persist(key,value){
     if(!storageWarning){storageWarning=true;notify('Speichern im Browser ist blockiert.')}
   }
 }
-// Preserve the original storage key and level numbers. Each difficulty
-// has its own unlocked frontier and its own unfinished puzzle.
+// Versions 1–3 had one consecutive list. Move the original puzzles and
+// their saved turns together. An old end screen is now the next open level.
+function upgrade(input){
+  const oldNumber=v=>clamp(Math.trunc(positive(v)),1,100);
+  const map=id=>id<=20?id:id<=50?id+80:id+150;
+  const records={},gates={},runs={};
+  const oldMax=oldNumber(input.unlocked);
+  const last=oldNumber(input.lastLevel||oldMax);
+  for(let i=1;i<=100;i++)if(input.records?.[i])records[map(i)]=input.records[i];
+  for(const [a,b] of [[1,20],[21,50],[51,100]]){
+    const first=map(a);
+    const frontier=input.gates?input.gates[a]:oldMax;
+    gates[first]=map(clamp(oldNumber(frontier),a,b));
+    const run=input.runs?.[a];
+    if(run?.level>=a&&run.level<=b)runs[first]={...run,level:map(+run.level)};
+  }
+  let progress=+input.progress?.level===last?{...input.progress,level:map(last)}:null;
+  // Empty replays after the old level 50 victory shouldn't hide the next level.
+  if(!input.gates&&last===50&&records[130]&&!positive(progress?.elapsed)&&
+     !positive(progress?.hintsUsed)&&!progress?.pieces?.some?.(p=>p?.snapped||p?.free))progress=null;
+  return {version:4,records,gates,runs,unlocked:map(oldMax),lastLevel:map(last),
+    savedAt:input.savedAt,progress,summary:false};
+}
 function normalize(input={}){
+  if(!input||typeof input!=='object')input={};
+  if(input.version!==4)input=upgrade(input);
   const n=v=>clamp(Math.trunc(positive(v)),1,maxLevel);
   const records={},gates={},runs={};
   for(let i=1;i<=maxLevel;i++){
@@ -67,23 +97,21 @@ function normalize(input={}){
     if(stars||best)records[i]={stars,best};
   }
   for(const {start,end} of tiers){
-    let gate=clamp(n(input.gates?.[start]??(input.gates?start:input.unlocked)),start,end);
-    for(let i=start;i<end;i++)if(records[i])gate=Math.max(gate,i+1);
+    let gate=clamp(n(input.gates?.[start]??start),start,end);
+    for(let i=start;i<=end;i++)if(records[i])gate=Math.max(gate,Math.min(end,i+1));
     gates[start]=gate;
     const run=input.runs?.[start];
     if(tierOf(run?.level)?.start===start&&run.level<=gate&&Array.isArray(run.pieces))runs[start]=run;
   }
-  let unlocked=Math.max(n(input.unlocked),...Object.keys(records).map(i=>n(+i+1)));
-  let lastLevel=Math.min(unlocked,n(input.lastLevel||unlocked));
-  let progress=input.progress&&+input.progress.level===lastLevel?input.progress:null;
-  // The old final dialog offered a restart even after winning level 50.
-  if(!input.gates&&lastLevel===50&&records[50]&&!positive(progress?.elapsed)&&
-     !positive(progress?.hintsUsed)&&!progress?.pieces?.some?.(p=>p?.snapped||p?.free)){
-    lastLevel=51;progress=null;
-  }
-  if(progress&&Array.isArray(progress.pieces))runs[tierOf(lastLevel).start]=progress;
-  const summary=!!input.summary&&!!records[lastLevel]&&tierOf(lastLevel).end===lastLevel;
-  return {records,gates,runs,unlocked,lastLevel,savedAt:positive(input.savedAt),progress,summary};
+  const lastLevel=n(input.lastLevel||input.unlocked);
+  const current=tierOf(lastLevel);
+  gates[current.start]=Math.max(gates[current.start],lastLevel);
+  const unlocked=Math.max(n(input.unlocked),lastLevel,...Object.keys(records).map(i=>n(+i+1)));
+  const summary=!!input.summary&&!!records[lastLevel]&&current.end===lastLevel;
+  const progress=!summary&&+input.progress?.level===lastLevel&&Array.isArray(input.progress.pieces)?input.progress:null;
+  if(progress)runs[current.start]=progress;
+  if(summary)delete runs[current.start];
+  return {version:4,records,gates,runs,unlocked,lastLevel,savedAt:positive(input.savedAt),progress,summary};
 }
 function save(){
   state.savedAt=Date.now();
@@ -203,7 +231,7 @@ palette.forEach((p,i)=>{
   gradient('gem'+i,[p[2],p[3]],'.83','.64');
 });
 function drawBoard(){
-  const parent=$('board'),d=outline(board.target,true),tone=worlds[worldOf(level)][3];
+  const parent=$('board'),d=outline(board.target,true),tone=worlds[worldOf(level)][1];
   parent.replaceChildren();
   const surface=board.target.map(face).join('');
   edge(parent,d,tone,32,.04);
@@ -450,7 +478,7 @@ function score(){
 const starsHtml=n=>[1,2,3].map(i=>icon('star',i<=n?'earned':'')).join('');
 function update(){
   const count=pieces.filter(p=>p.opt).length;
-  $('level').textContent='Level '+level;
+  $('level').textContent='Level '+local(level);
   score();
   const possible=Math.max(1,3-used);
   $('potential').innerHTML=starsHtml(possible);
@@ -753,8 +781,9 @@ document.addEventListener('keydown',e=>{
   }
   if(k==='escape'){choose(null);return}
   if(k==='q'||k==='e'){turn(k==='q'?-1:1);return}
-  if(/^[0-9]$/.test(k)&&pieces[(+k+9)%10]){
-    const p=pieces[(+k+9)%10];
+  const chosen=k.length===1?'1234567890-+'.indexOf(k):-1;
+  if(pieces[chosen]){
+    const p=pieces[chosen];
     p.node.focus({preventScroll:true});choose(p);return;
   }
   if(!selected||e.target.closest('button'))return;
@@ -778,9 +807,11 @@ function load(n,progress=null){
   cancelDrag();clearTimeout(finishTimeout);
   main.className='';$('home').hidden=$('summit').hidden=true;
   level=n;board=build(level);pieces=board.pieces;
-  const wi=worldOf(n),[,,name,color]=worlds[wi];
+  const wi=worldOf(n),[name,color]=worlds[wi];
   main.style.setProperty('--tone',color);
   $('world').textContent=tierOf(n).name+' · '+name;
+  $('compactRank').textContent=tierOf(n).name;
+  $('game').setAttribute('aria-label',tierOf(n).name+', Level '+local(n)+' von 100');
   window.PrismArt.scene(wi);
   zoom=1;pan={x:0,y:0};
   history=[];won=false;playing=false;lastTick=null;
@@ -790,13 +821,15 @@ function load(n,progress=null){
   let occupied=0n;
   const slots=saved?.pieces.map(v=>v?.slot);
   const validSlots=slots&&new Set(slots).size===pieces.length&&slots.every(i=>Number.isInteger(i)&&i>=0&&i<pieces.length);
+  // Keep the familiar starting orientations and colours on migrated boards.
+  const original=level<=20?level:level>=101&&level<=130?level-80:level>=201&&level<=250?level-150:0;
   deck.replaceChildren();drawBoard();
   for(const [i,p] of pieces.entries()){
     const item=saved?.pieces[i];
     p.slot=validSlots?slots[i]:i;
-    p.rot=rotation(item?.rot??(level===1?[1,3,0][i]:level+i*2));
+    p.rot=rotation(item?.rot??(level===1?[1,3,0][i]:(original||level)+i*2));
     p.opt=null;p.free=readSpot(item?.free);
-    p.paintId=(i+level-1)%(level<=50?6:palette.length);p.paint=palette[p.paintId];
+    p.paintId=(i+(original||level)-1)%(original?(original<=50?6:10):palette.length);p.paint=palette[p.paintId];
     if(item?.snapped&&item.placement){
       const v=item.placement;
       const o=board.placements[i].find(q=>q.rot===+v.rot&&q.di===+v.di&&q.dj===+v.dj);
@@ -831,8 +864,8 @@ function finish(){
   state.gates[tier.start]=Math.max(state.gates[tier.start],Math.min(tier.end,level+1));
   state.unlocked=Math.max(state.unlocked,Math.min(maxLevel,level+1));
   update();writeState();
-  $('winTitle').textContent=Object.keys(state.records).length===maxLevel&&final?'Alle 100 Level geschafft!':
-    final&&stats(tier).full?tier.name+' geschafft!':`Level ${level} geschafft!`;
+  $('winTitle').textContent=Object.keys(state.records).length===maxLevel&&final?'Alle 300 Level geschafft!':
+    final&&stats(tier).full?tier.name+' · 100 Level geschafft!':`Level ${local(level)} geschafft!`;
   $('win').classList.toggle('final',final);
   $('win').querySelector('.cup').hidden=!final;
   $('winStars').innerHTML=Array.from({length:3},(_,i)=>icon('star',i<stars?'earned':'')).join('');
@@ -887,9 +920,9 @@ function ask(n){
     if(inGame()&&!won)writeState();
     const paused=state.runs[tierOf(n).start];
     if(paused&&+paused.level!==n&&(paused.elapsed||paused.hintsUsed||paused.pieces.some(p=>p?.snapped||p?.free))){
-      $('confirmTitle').textContent=`Zu Level ${n} wechseln?`;
+      $('confirmTitle').textContent=`Zu Level ${local(n)} wechseln?`;
       $('confirm').textContent='Wechseln';
-      $('reason').textContent=`Das ersetzt den angefangenen Versuch in Level ${paused.level}. Sterne und Bestzeiten bleiben erhalten.`;
+      $('reason').textContent=`Das ersetzt deinen Versuch in „${tierOf(n).name}“, Level ${local(paused.level)}. Sterne und Bestzeiten bleiben erhalten.`;
       $('confirm').onclick=()=>switchTo(n);
       openDialog('confirmModal');return;
     }
@@ -897,13 +930,13 @@ function ask(n){
   }
   if(won||(!seconds&&!playing&&!history.length&&!used&&!pieces.some(p=>p.opt))){switchTo(n);return}
   const reset=n===level;
-  $('confirmTitle').textContent=reset?'Level neu starten?':`Zu Level ${n} wechseln?`;
+  $('confirmTitle').textContent=reset?'Level neu starten?':`Zu Level ${local(n)} wechseln?`;
   $('confirm').textContent=reset?'Neu starten':'Wechseln';
   $('reason').textContent='Der laufende Versuch geht verloren. Deine Sterne und Bestzeiten bleiben erhalten.';
   $('confirm').onclick=()=>switchTo(n);
   openDialog('confirmModal');
 }
-let page=0;
+let page=1;
 function stats({start,end}){
   let count=0,perfect=0,stars=0;
   for(let n=start;n<=end;n++){
@@ -951,7 +984,7 @@ function emblem(t,i){
 function renderPaths(){
   score();
   const count=Object.keys(state.records).length;
-  $('journey').textContent=count?`${count} von ${maxLevel} Leveln geschafft`:'100 Level · 8 Welten';
+  $('journey').textContent=count?`${count} von ${maxLevel} Leveln geschafft`:'3 × 100 Level';
   $('paths').replaceChildren();
   tiers.forEach((t,i)=>{
     const {size,count,full}=stats(t),next=destination(t);
@@ -962,14 +995,14 @@ function renderPaths(){
     button.style.setProperty('--deep',t.dark);
     const active=(state.savedAt||count||state.lastLevel>1)&&tierOf(state.lastLevel)===t&&!showResults;
     button.classList.toggle('recent',!!active);
-    const caption=showResults?'Ergebnis':run||count?'Weiter · Level '+next:'Ab Level '+next;
+    const caption=showResults?'Ergebnis':run||count?'Weiter · Level '+local(next):'Level 1 starten';
     button.innerHTML=emblem(t,i)+`<span class="rank">${t.name}</span>
-      <span class="detail">${t.parts} Teile · Level ${t.start}–${t.end}</span>
+      <span class="detail">${t.parts} Teile · 100 Level</span>
       <span class="track"><i style="width:${count*100/size}%"></i></span>
       <span class="counter">${count} / ${size} geschafft</span>
       <span class="go">${caption}${icon(showResults?'star':'next')}</span>`;
     button.onclick=()=>{
-      if(showResults){showSummary(t.end);return}
+      if(showResults){showSummary(t.end,true);return}
       switchTo(next,true);
     };
     $('paths').append(button);
@@ -985,15 +1018,15 @@ function home(){
   window.PrismArt.scene(0);
   renderPaths();
 }
-function showSummary(n){
+function showSummary(n,individual=false){
   cancelDrag();clearTimeout(finishTimeout);closeAll();
   playing=false;lastTick=null;won=true;level=n;
   main.className='finished';$('home').hidden=true;$('summit').hidden=false;
   window.PrismArt.scene(worldOf(n));
-  const tier=tierOf(n),all=n===maxLevel&&Object.keys(state.records).length===maxLevel;
+  const tier=tierOf(n),all=!individual&&Object.keys(state.records).length===maxLevel;
   const r=stats(all?{start:1,end:maxLevel}:tier);
-  $('award').textContent=all?'Alle acht Welten':`${tier.name} · Level ${tier.start}–${tier.end}`;
-  $('summitTitle').textContent=all?'Alle 100 Level geschafft!':r.full?tier.name+' geschafft!':'Finale geschafft!';
+  $('award').textContent=all?'Alle drei Stufen':`${tier.name} · Level 1–100`;
+  $('summitTitle').textContent=all?'Alle 300 Level geschafft!':r.full?'100 Level geschafft!':'Finale geschafft!';
   $('completed').textContent=`${r.count} / ${r.size}`;
   $('collected').textContent=`${r.stars} / ${3*r.size}`;
   $('perfect').textContent=`${r.perfect} / ${r.size}`;
@@ -1001,30 +1034,48 @@ function showSummary(n){
   $('summitTitle').focus({preventScroll:true});
   if(prefs.motion)burst(innerWidth/2,innerHeight*.42,'',true);
 }
-function grid(wi=worldOf(level||state.lastLevel)){
-  page=wi;
-  const [start,end,name,color]=worlds[wi],tier=tierOf(start);
+// Each tab shows ten groups of ten. Keep the current selection independent
+// of the puzzle on the playing surface until a level has actually been chosen.
+function grid(n){
+  const tier=tierOf(n),ci=chapter(n),start=tier.start+10*ci,end=start+9;
+  const [name,color]=worlds[worldOf(n)];
+  page=n;
   $('levelsModal').style.setProperty('--tone',color);
-  $('records').textContent=`${Object.keys(state.records).length} / ${maxLevel} geschafft · ${total()} / ${maxLevel*3} Sterne`;
-  const tabs=$('worlds');
-  if(!tabs.children.length)worlds.forEach(([a,b,label,c],i)=>{
+  const {count,stars}=stats(tier);
+  $('records').textContent=`${count} / 100 geschafft · ${stars} / 300 Sterne`;
+  const modes=$('difficultyTabs');
+  if(!modes.children.length)tiers.forEach(t=>{
     const btn=document.createElement('button');
-    btn.style.setProperty('--planet',c);
-    btn.textContent=i+1;
-    btn.title=`${label} · ${tierOf(a).name} · Level ${a}–${b}`;
-    btn.setAttribute('aria-label',btn.title);
-    btn.onclick=()=>grid(i);
-    tabs.append(btn);
+    btn.textContent=t.name;
+    btn.style.setProperty('--rank',t.color);
+    btn.onclick=()=>grid(t===tierOf(currentLevel())?currentLevel():stats(t).full&&!state.runs[t.start]?t.end:destination(t));
+    modes.append(btn);
   });
-  [...tabs.children].forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===wi)));
+  [...modes.children].forEach((btn,i)=>btn.setAttribute('aria-pressed',String(tiers[i]===tier)));
+  const tabs=$('worlds');
+  if(!tabs.children.length)for(let i=0;i<10;i++){
+    const btn=document.createElement('button');
+    btn.textContent=`${i*10+1}–${i*10+10}`;
+    btn.onclick=()=>grid(tierOf(page).start+i*10);
+    tabs.append(btn);
+  }
+  [...tabs.children].forEach((btn,i)=>{
+    const [label,c]=worlds[tier.scenes[i]];
+    btn.title=`${tier.name} · ${label} · Level ${btn.textContent}`;
+    btn.setAttribute('aria-label',btn.title);
+    btn.style.setProperty('--planet',c);
+    btn.setAttribute('aria-pressed',String(i===ci));
+    btn.classList.toggle('locked',tier.start+10*i>state.gates[tier.start]);
+  });
   const grids=$('grids');
-  grids.innerHTML=`<h3>${name} <span>${tier.name} · ${wi+3} Teile</span></h3><div class="levelGrid"></div>`;
-  const group=grids.lastElementChild;
+  const first=window.TriangleLogic.levels[start-1].pieceCount,last=window.TriangleLogic.levels[end-1].pieceCount;
+  grids.innerHTML=`<h3>${name} <span>${first===last?first:first+'–'+last} Teile</span></h3><div class="levelGrid"></div>`;
+  const group=grids.lastElementChild,active=currentLevel();
   for(let n=start;n<=end;n++){
     const btn=document.createElement('button'),rec=state.records[n];
     btn.disabled=n>state.gates[tier.start];
-    btn.classList.toggle('current',n===(main.classList.contains('menu')?state.lastLevel:level));
-    btn.innerHTML=String(n);
+    btn.classList.toggle('current',n===active);
+    btn.textContent=String(local(n));
     const cells=window.TriangleLogic.levels[n-1].target,points=cells.flatMap(pts);
     const x=points.map(p=>p.x),y=points.map(p=>p.y);
     const left=Math.min(...x),top=Math.min(...y);
@@ -1032,13 +1083,18 @@ function grid(wi=worldOf(level||state.lastLevel)){
     el('path',{d:cells.map(face).join(''),fill:'currentColor',stroke:'#182c51','stroke-width':4},mini);
     if(rec)btn.insertAdjacentHTML('beforeend',`<span>${starsHtml(rec.stars)}</span><small>${format(rec.best)}</small>`);
     else if(btn.disabled)btn.insertAdjacentHTML('beforeend',icon('lock'));
-    btn.setAttribute('aria-label',`Level ${n}`+(rec?`, ${rec.stars} Sterne, Bestzeit ${format(rec.best)}`:btn.disabled?', gesperrt':''));
+    btn.setAttribute('aria-label',`Level ${local(n)}`+(rec?`, ${rec.stars} Sterne, Bestzeit ${format(rec.best)}`:btn.disabled?', gesperrt':''));
     btn.onclick=()=>inGame()&&n===level&&!won?$('levelsModal').close():ask(n);
     group.append(btn);
   }
 }
+function currentLevel(){
+  if(!main.classList.contains('menu'))return level;
+  const tier=tierOf(state.lastLevel);
+  return stats(tier).full&&!state.runs[tier.start]?tier.end:destination(tier);
+}
 function levelChoice(){
-  grid(worldOf(main.classList.contains('menu')?state.lastLevel:level));openDialog('levelsModal');
+  grid(currentLevel());openDialog('levelsModal');
 }
 $('openLevels').onclick=$('pickLevel').onclick=$('score').onclick=$('finishLevels').onclick=levelChoice;
 $('nextLevel').onclick=()=>{
@@ -1094,7 +1150,10 @@ $('full').onclick=$('moreFull').onclick=async()=>{
 };
 document.addEventListener('fullscreenchange',fullscreen);
 settings();fullscreen();
-state=normalize(read(storageKey));
+const savedGame=read(storageKey);
+state=normalize(savedGame.version===4?savedGame:read(oldKey));
+// Keep the previous key as an untouched backup for clients with an older build.
+if(savedGame.version!==4&&(state.savedAt||state.progress||Object.keys(state.records).length))persist(storageKey,state);
 if(state.summary)showSummary(state.lastLevel);else home();
 new ResizeObserver(()=>layout()).observe(svg);
 
