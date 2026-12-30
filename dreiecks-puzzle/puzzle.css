@@ -494,3 +494,69 @@ html.still .comet{display:none}
   .levelGrid button{min-height:5.1rem;padding:.19rem .05rem;gap:.15rem}
   .levelGrid .mini{height:1.35rem}
 }
+
+/* Earning a hint, waiting for the clock and reading an existing hint. */
+#tools #hint{position:relative;font-variant-numeric:tabular-nums}
+#tools #hint:is([data-state="earn"],[data-state="wait"]){
+  background:linear-gradient(155deg,#33406a,#222b50);
+  box-shadow:inset 0 0 0 1px #ccdfff33,inset 0 1px 3px #ffffff12;
+  color:#e4ebff
+}
+#tools #hint[data-state="earn"] .ico{color:#c1ceef}
+#tools #hint[data-state="wait"]{color:#ffe29a;box-shadow:inset 0 0 0 1px #f6c56359}
+#tools #hint[data-state="active"]{background:linear-gradient(120deg,#96fff4,#54e3ee);color:#082a42}
+#hint small,.bank,.tipStock strong{display:inline-flex;align-items:center;justify-content:center;line-height:1;font-weight:700;color:#432404;background:#ffda76;border-radius:1rem}
+#hint small{position:absolute;top:-.2rem;right:-.12rem;font-size:.78rem;min-width:1.54rem;height:1.54rem;border:2px solid #222947;padding:0 .2rem}
+#hint[data-state="ready"]{animation:tipReady .6s ease-out}
+@keyframes tipReady{50%{box-shadow:0 0 24px #ffbd52cc;transform:translateY(-2px)}}
+.bank{color:#ffdc81;background:#ffbe3412;border:1px solid #ffdc8155;font-size:.94rem;vertical-align:middle;gap:.22rem;padding:.32rem .62rem;margin-left:.72rem;letter-spacing:0}
+.bank .ico{width:1.15rem;height:1.15rem}
+#winReward{display:flex;align-items:center;gap:.8rem;margin:.5rem 0 1rem;border-radius:1.05rem;border:1px solid #aebeff36;padding:.85rem 1rem;background:#06133270;text-align:left}
+.tipIcon{color:#ffda76;display:flex}
+.tipGoal{flex:1;font-size:.94rem;line-height:1.35}
+.tipSteps{display:flex;gap:.28rem;margin-top:.4rem;max-width:12rem}
+.tipSteps i{height:.38rem;border-radius:1rem;background:#aabdff30;flex:1}
+.tipSteps .lit{background:linear-gradient(100deg,#ffc14d,#ffeb9e);box-shadow:0 0 7px #ffb13b46}
+.tipStock{font-size:.86rem;color:#c9d6f2;display:flex;flex-direction:column;align-items:center;gap:.24rem}
+.tipStock strong{min-width:1.48rem;padding:.25rem .4rem;color:#fff4cb;background:#ffd48c1c}
+#winReward.earnedTip{background:linear-gradient(140deg,#fea73430,#ffce4212);border-color:#ffe48b7a}
+.earnedTip .tipGoal{color:#ffe195;font-size:1.08rem}
+.earnedTip .tipIcon{filter:drop-shadow(0 0 7px #ffbc4ab0);animation:pop .5s ease-out both}
+.earnedTip .tipStock strong{background:#ffda76;color:#432404}
+#winReward+.times{margin-top:0}
+.tipRules{display:flex;gap:.48rem;text-align:center;margin:0 0 1.2rem}
+.tipRules span{flex:1;border:1px solid var(--line);border-radius:.7rem;padding:.64rem;background:#0a1435a6;font-size:.9rem;color:var(--aqua)}
+.tipRules span:nth-child(2){color:#deb3ff}
+.tipRules span:nth-child(3){color:#ffbe66}
+.tipRules strong{display:block;color:white;margin-top:.25rem;font-size:1.04rem}
+@media(max-width:650px){
+  #tools #hint span{font-size:clamp(.65rem,2.7vw,.85rem)}
+  #hint small{min-width:1.35rem;height:1.35rem;font-size:.71rem}
+  #winReward{gap:.65rem;padding:.68rem}
+  .bank{font-size:.81rem;padding:.24rem .46rem}
+}
+@media(orientation:landscape) and (max-height:560px){
+  #winReward{margin:.46rem 0;gap:.45rem;padding:.35rem .7rem}
+  .tipSteps{margin-top:.21rem}.tipGoal,.earnedTip .tipGoal{font-size:.84rem}
+  .tipStock{flex-direction:row;font-size:.74rem;gap:.3rem}
+  #hint small{top:-.25rem;right:-.15rem;font-size:.67rem;min-width:1.22rem;height:1.22rem}
+  #tools #hint span{font-size:.67rem}
+  .bank{font-size:.72rem;margin-left:.3rem;padding:.22rem .32rem}
+}
+@media(orientation:portrait) and (max-height:700px){
+  #win.final{max-height:96dvh;padding:.9rem}
+  #win.final .cup{width:min(7rem,12dvh);margin-top:0}
+  #win.final h2{font-size:1.28rem}
+  #win.final p{margin:.45rem 0}
+  #win.final #winReward{margin:.6rem 0;padding:.58rem}
+  #win.final .times{margin:.7rem 0;padding:.52rem 0}
+  #win.final .actions{margin-top:.62rem}
+}
+@media(orientation:landscape) and (max-height:365px){
+  #win.final[open]{display:grid;grid-template-columns:1fr 1.65fr;column-gap:.7rem;align-items:center}
+  #win.final>:not(button){grid-column:span 2}
+  #win.final .cup{display:none}
+  #win.final #done:not([hidden])+#nextLevel{margin:0}
+  #win.final #done:has(+#nextLevel[hidden]){grid-column:span 2}
+  #win.final .actions{margin-top:.65rem}
+}

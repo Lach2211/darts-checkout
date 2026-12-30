@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#080e27">
   <title>Dreiecks-Puzzle · 300 Level</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="puzzle.css?v=4.0.0">
+  <link rel="stylesheet" href="puzzle.css?v=4.2.0">
   <script defer src="logic.js?v=4.0.0"></script>
   <script defer src="art.js?v=4.0.0"></script>
-  <script defer src="game.js?v=4.1.0"></script>
-  <script defer src="cloud.js?v=4.0.0"></script>
+  <script defer src="game.js?v=4.2.0"></script>
+  <script defer src="cloud.js?v=4.2.0"></script>
 </head>
 <body>
   <div id="universe" aria-hidden="true"><canvas id="sky"></canvas><div id="twinkle"></div></div>
@@ -79,7 +79,7 @@
         <button id="ccw" data-icon="ccw" title="60° nach links drehen (Q oder Rechtsklick auf den Stein)" aria-label="Nach links drehen">Links</button>
         <button id="cw" data-icon="cw" title="60° nach rechts drehen (E)" aria-label="Nach rechts drehen">Rechts</button>
         <div class="divider"></div>
-        <button id="hint" data-icon="hint" title="Tipp anzeigen">Tipp</button>
+        <button id="hint" data-state="earn" title="Tipp freischalten">Tipp</button>
       </div>
       <button id="help" class="group" data-icon="help" title="Spielanleitung" aria-label="Spielanleitung"></button>
     </footer>
@@ -104,7 +104,7 @@
       <button id="moreHelp" data-icon="help">Spielanleitung</button>
       <button id="moreFull" data-icon="full">Vollbild</button>
     </div>
-    <small>Dreiecks-Puzzle · Version 4.1.0</small>
+    <small>Dreiecks-Puzzle · Version 4.2.0</small>
   </dialog>
   <dialog id="helpModal" aria-labelledby="guideTitle">
     <div class="dialogHead"><h2 id="guideTitle">So spielst du</h2><button class="close" data-icon="close" aria-label="Schließen"></button></div>
@@ -117,7 +117,12 @@
     <h3 data-icon="drag">Frei ablegen und einsetzen</h3>
     <p>Ziehe einen Stein an eine beliebige Stelle auf der Spielfläche und lass ihn dort los. Wenn eine passende Stelle aufleuchtet, rastet er beim Loslassen ein. Du kannst den Stein auch kurz gedrückt halten, um ihn auszuwählen, und dann auf eine passende Stelle tippen.</p>
     <h3 data-icon="hint">Tipps und Sterne</h3>
-    <p>Ohne Tipp bekommst du drei Sterne, mit einem Tipp zwei, ab zwei Tipps einen. Ein Tipp zeigt die Position und die nötige Drehung. „Mischen“ ändert nur die freien Teile.</p>
+    <p>Jede Stufe hat ihren eigenen Vorrat. So viele verschiedene Level musst du für <strong>einen Tipp</strong> lösen.</p>
+    <div class="tipRules"><span>Leicht<strong>5 Level</strong></span><span>Mittel<strong>4 Level</strong></span><span>Schwer<strong>3 Level</strong></span></div>
+    <p>Jedes Level zählt einmal. Hast du es vor Version 4.2 schon geschafft, kannst du es dafür noch einmal lösen.</p>
+    <p>Nach <strong>90 Sekunden</strong> im aktuellen Level kannst du einen verdienten Tipp einsetzen. In Menüs und anderen Tabs pausiert die Uhr. Beim Neustart beginnt die Wartezeit von vorn.</p>
+    <p>Ein Tipp zeigt dir, wo ein Stein hinpasst und wie du ihn drehen musst. Jeder neue Tipp wird vom Vorrat abgezogen. „Ansehen“ zeigt dir denselben Tipp kostenlos, solange die eingesetzten Steine gleich liegen.</p>
+    <p>Ohne Tipp bekommst du drei Sterne, mit einem Tipp zwei, ab zwei Tipps einen. „Mischen“ ordnet nur die freien Teile neu an.</p>
     <h3 data-icon="plus">Ansicht</h3>
     <p>Vergrößere die Form mit zwei Fingern oder dem Mausrad. Ziehe am Hintergrund, um sie zu verschieben. Ein Tipp auf die Prozentzahl zentriert die Ansicht.</p>
     <h3 data-icon="keyboard">Tastatur</h3>
@@ -134,6 +139,7 @@
     <div id="winStars"></div>
     <h2 id="winTitle">Level geschafft!</h2>
     <p id="winMessage"></p>
+    <div id="winReward"></div>
     <div class="times"><span>Deine Zeit<strong id="duration"></strong></span><span>Bestzeit<strong id="best"></strong></span><span>Tipps<strong id="helpCount"></strong></span></div>
     <button id="done" class="primary" hidden>Fertig</button>
     <button id="nextLevel" class="primary" data-icon="next"><span>Nächstes Level</span></button>

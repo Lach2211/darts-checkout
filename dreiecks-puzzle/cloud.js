@@ -110,22 +110,14 @@
 
   function merge(local, remote) {
     const a = normalize(local), b = normalize(remote);
-    const records = { ...a.records };
-    for (const [level, other] of Object.entries(b.records)) {
-      const old = records[level] || { stars: 0, best: 0 };
-      const times = [old.best, other.best].filter(time => time > 0);
-      records[level] = {
-        stars: Math.max(old.stars, other.stars),
-        best: times.length ? Math.min(...times) : 0
-      };
-    }
+    const achievements = bridge.mergeAchievements(a,b);
+    const {records} = achievements;
     const [latest, older] = a.savedAt >= b.savedAt ? [a, b] : [b, a];
-    const gates = {}, runs = {};
+    const runs = {};
     const starts = Object.keys(latest.gates);
     const active = starts.filter(start => +start <= latest.lastLevel).at(-1);
     const progress = latest.summary ? null : latest.progress;
     for (const start of starts) {
-      gates[start] = Math.max(a.gates[start], b.gates[start]);
       // Nach einem Sieg bleibt der Platz für diese Schwierigkeit leer.
       if (start === active && !progress && latest.records[latest.lastLevel]) continue;
       const current = latest.runs[start], paused = older.runs[start];
@@ -137,7 +129,7 @@
         runs[start] = paused;
       }
     }
-    return { ...latest, unlocked: Math.max(a.unlocked, b.unlocked), records, gates, runs, progress };
+    return { ...latest, ...achievements, runs, progress };
   }
 
   function stable(save) {

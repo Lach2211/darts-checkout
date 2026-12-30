@@ -14,10 +14,11 @@ const prefKey='trianglePrefsV2';
 const main=document.querySelector('main');
 const maxLevel=window.TriangleLogic.levels.length;
 // Internal ids keep all records distinct. The UI always uses 1–100.
+const hintDelay=90;
 const tiers=[
-  {name:'Leicht',start:1,end:100,parts:'3–5',color:'#61fff0',dark:'#046ab6',scenes:[0,1,2,3,4,5,8,6,9,7]},
-  {name:'Mittel',start:101,end:200,parts:'5–8',color:'#d8a4ff',dark:'#672ce6',scenes:[2,3,8,0,9,4,1,5,6,7]},
-  {name:'Schwer',start:201,end:300,parts:'7–12',color:'#ffbe66',dark:'#eb3155',scenes:[4,5,6,1,0,3,2,8,9,7]}
+  {name:'Leicht',perHint:5,start:1,end:100,parts:'3–5',color:'#61fff0',dark:'#046ab6',scenes:[0,1,2,3,4,5,8,6,9,7]},
+  {name:'Mittel',perHint:4,start:101,end:200,parts:'5–8',color:'#d8a4ff',dark:'#672ce6',scenes:[2,3,8,0,9,4,1,5,6,7]},
+  {name:'Schwer',perHint:3,start:201,end:300,parts:'7–12',color:'#ffbe66',dark:'#eb3155',scenes:[4,5,6,1,0,3,2,8,9,7]}
 ];
 const worlds=[
   ['Sternenmeer','#7cdcff'],['Sonnenwind','#ffb17a'],
@@ -46,7 +47,8 @@ const palette=[
   ['Flieder','#ffe6f4','#eeadff','#c057ed','#8b38a0']
 ];
 let state,level,board,pieces,selected,track,preview,advice,history,won,finishTimeout;
-let seconds=0,lastTick=null,playing=false,toastTimer,storageWarning=false;
+let seconds=0,lastTick=null,toastTimer,storageWarning=false;
+let paidHint=null;
 let view,zoom=1,pan={x:0,y:0};
 const pointers=new Map();
 const mouseHints=matchMedia('(hover: hover) and (pointer: fine)');
@@ -90,14 +92,16 @@ function normalize(input={}){
   if(!input||typeof input!=='object')input={};
   if(input.version!==4)input=upgrade(input);
   const n=v=>clamp(Math.trunc(positive(v)),1,maxLevel);
-  const records={},gates={},runs={};
+  const records={},gates={},runs={},tipSpends={};
   for(let i=1;i<=maxLevel;i++){
     const rec=input.records?.[i];
     if(!rec)continue;
     const stars=Math.min(3,Math.floor(positive(rec.stars))),best=positive(rec.best);
-    if(stars||best)records[i]={stars,best};
+    if(stars||best)records[i]={stars,best,...(rec.tipCredit===true?{tipCredit:true}:{})};
   }
   for(const {start,end} of tiers){
+    const spent=input.tipSpends?.[start];
+    tipSpends[start]=Array.isArray(spent)?[...new Set(spent.filter(id=>typeof id==='string'&&id.length>0&&id.length<80))].sort():[];
     let gate=clamp(n(input.gates?.[start]??start),start,end);
     for(let i=start;i<=end;i++)if(records[i])gate=Math.max(gate,Math.min(end,i+1));
     gates[start]=gate;
@@ -112,7 +116,23 @@ function normalize(input={}){
   const progress=!summary&&+input.progress?.level===lastLevel&&Array.isArray(input.progress.pieces)?input.progress:null;
   if(progress)runs[current.start]=progress;
   if(summary)delete runs[current.start];
-  return {version:4,records,gates,runs,unlocked,lastLevel,savedAt:positive(input.savedAt),progress,summary};
+  return {version:4,records,gates,runs,unlocked,lastLevel,savedAt:positive(input.savedAt),progress,summary,tipSpends};
+}
+// A finish counts once per board, starting with this update. Keep each
+// redemption outside the undo stack and merge by id, never by adding balances.
+function mergeAchievements(a,b){
+  const records={...a.records},tipSpends={},gates={};
+  for(const [id,other] of Object.entries(b.records)){
+    const old=records[id]||{stars:0,best:0};
+    const times=[old.best,other.best].filter(t=>t>0);
+    records[id]={stars:Math.max(old.stars,other.stars),best:times.length?Math.min(...times):0};
+    if(old.tipCredit||other.tipCredit)records[id].tipCredit=true;
+  }
+  for(const {start} of tiers){
+    gates[start]=Math.max(a.gates[start],b.gates[start]);
+    tipSpends[start]=[...new Set([...a.tipSpends[start],...b.tipSpends[start]])].sort();
+  }
+  return {records,tipSpends,gates,unlocked:Math.max(a.unlocked,b.unlocked)};
 }
 function save(){
   state.savedAt=Date.now();
@@ -126,6 +146,8 @@ function writeState(){
   state.summary=won&&tierOf(level).end===level;
   state.progress=won?null:{
     level,elapsed:elapsed(),hintsUsed:used,hintIndex:advice?.p.index??null,
+    paidHint:paidHint?{id:paidHint.id,index:paidHint.p.index,rot:paidHint.opt.rot,
+      di:paidHint.opt.di,dj:paidHint.opt.dj,remove:paidHint.remove,basis:paidHint.basis}:null,
     pieces:pieces.map(p=>({
       rot:p.rot,slot:p.slot,free:p.free,snapped:!!p.opt,
       placement:p.opt?{rot:p.rot,di:p.opt.di,dj:p.opt.dj}:null
@@ -154,31 +176,53 @@ function adopt(s){
     if($('levelsModal').open)grid(page);
   }
 }
-window.TriangleCloudBridge={normalize,getLocal:()=>structuredClone(state),apply:adopt};
+window.TriangleCloudBridge={normalize,mergeAchievements,getLocal:()=>structuredClone(state),apply:adopt};
+window.addEventListener('storage',e=>{
+  if(e.key!==storageKey||!e.newValue)return;
+  // A second tab may have spent a hint. Keep this tab's current attempt.
+  const other=read(storageKey);
+  if(other.version!==4)return;
+  Object.assign(state,mergeAchievements(state,normalize(other)));
+  score();
+  if(inGame())renderHint();
+  else if(main.classList.contains('menu'))renderPaths();
+});
 function total(){return Object.values(state.records).reduce((a,r)=>a+r.stars,0)}
-function notify(msg){
+function notify(msg,duration=2100,hintMode=''){
+  $('notice').dataset.hint=hintMode;
   $('notice').textContent=msg;
   $('notice').classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>$('notice').classList.remove('show'),2100);
+  toastTimer=setTimeout(()=>$('notice').classList.remove('show'),duration);
+}
+function hideHintNotice(){
+  const notice=$('notice');
+  if(!notice.dataset.hint)return;
+  notice.dataset.hint='';
+  notice.classList.remove('show');
+  clearTimeout(toastTimer);
 }
 function format(sec){
   return [Math.floor(sec/60),Math.floor(sec%60)].map(n=>String(n).padStart(2,'0')).join(':');
 }
 function elapsed(){return seconds+(lastTick===null?0:(performance.now()-lastTick)/1000)}
+// Thinking time starts as soon as the board is shown. Hidden tabs and
+// dialogs pause both the game clock and the waiting time for the first hint.
 function clock(){
-  const running=inGame()&&playing&&!won&&!document.hidden&&!document.querySelector('dialog[open]');
+  const running=inGame()&&!won&&!document.hidden&&!document.querySelector('dialog[open]');
   if(!running&&lastTick!==null){seconds=elapsed();lastTick=null}
   if(running&&lastTick===null)lastTick=performance.now();
-  $('timer').textContent=format(elapsed());
+  const t=elapsed();
+  $('timer').textContent=format(t);
+  if(inGame())renderHint(t);
 }
-function start(){if(!playing){playing=true;clock()}}
 setInterval(()=>{if(lastTick!==null)clock()},250);
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){cancelDrag();if(playing&&!won)writeState()}
+  if(document.hidden)cancelDrag();
   clock();
+  if(document.hidden&&inGame()&&!won)writeState();
 });
-window.addEventListener('pagehide',()=>{if(playing&&!won&&lastTick!==null)writeState()});
+window.addEventListener('pagehide',()=>{if(inGame()&&!won&&lastTick!==null)writeState()});
 
 // Vector art uses the same triangle coordinates as the hit tests.
 function el(tag,attrs={},parent){
@@ -490,8 +534,6 @@ function update(){
   $('potential').title=possible+' von 3 Sternen möglich';
   $('progress').textContent=`${count} / ${pieces.length} Teile`;
   $('undo').disabled=won||!history.length;
-  $('hint').disabled=won;
-  $('hint').title=`Tipp anzeigen · ${used} genutzt · ${Math.max(1,3-used)} Sterne möglich`;
   for(const p of pieces){
     p.node.setAttribute('aria-label',`Teil ${p.index+1}, ${p.name}, ${p.paint[0]}, ${p.opt?'eingesetzt':'frei'}`);
     p.node.dataset.rot=p.rot;
@@ -523,9 +565,9 @@ function nearest(p,x,y,mode='mouse'){
 function remember(){
   if(history.length>=120)history.shift();
   history.push(pieces.map(p=>({rot:p.rot,opt:p.opt,slot:p.slot,free:p.free})));
-  start();
 }
 function changed(){
+  if(paidHint&&paidHint.basis!==placementKey()){paidHint=null;clearHint()}
   if(pieces.every(p=>p.opt)){finish();return}
   update();writeState();
 }
@@ -607,9 +649,70 @@ function place(p,o,free=null,turning=false){
   }else if(!free)sound('undo');
   changed();
 }
-function giveHint(restore=false){
-  if(won||track)return;
-  if(advice){center();instruction();notify('Der aktuelle Tipp bleibt sichtbar.');return}
+function wallet(tier){
+  const {start,end,perHint}=tier;
+  let completed=0;
+  for(let n=start;n<=end;n++)if(state.records[n]?.tipCredit)completed++;
+  const earned=Math.floor(completed/perHint);
+  const available=Math.max(0,earned-state.tipSpends[start].length);
+  const progress=completed%perHint;
+  const left=perHint-progress;
+  return {available,progress,left,exhausted:completed+left>end-start+1};
+}
+function hintStatus(t=elapsed()){
+  const tier=tierOf(level),bank=wallet(tier);
+  const wait=Math.max(0,Math.ceil(hintDelay-t));
+  const mode=paidHint?'active':!bank.available?'earn':wait?'wait':'ready';
+  const stock=`${bank.available} ${bank.available===1?'Tipp':'Tipps'}`;
+  const goal=bank.exhausted?'Alle Tipps dieser Stufe wurden verwendet.':
+    `Löse noch ${bank.left} ${bank.left===1?'weiteres Level':'verschiedene Level'} auf „${tier.name}“ für einen Tipp.`;
+  const message=mode==='active'?`Aktuellen Tipp kostenlos ansehen · ${stock} im Vorrat`:
+    mode==='earn'?goal+(bank.exhausted?'':` Tipps sind ab ${format(hintDelay)} Spielzeit verfügbar.`):
+    mode==='wait'?`${stock} im Vorrat. Freigabe bei ${format(hintDelay)} Spielzeit.`:
+    `Einen Tipp einsetzen · ${stock} im Vorrat · ${Math.max(1,2-used)} von 3 Sternen danach möglich`;
+  return {mode,message,wait,perHint:tier.perHint,...bank};
+}
+function renderHint(t){
+  const btn=$('hint'),{mode,message,wait,available,progress,perHint,exhausted}=hintStatus(t);
+  btn.disabled=won;
+  if($('notice').dataset.hint&&(won||$('notice').dataset.hint!==mode))hideHintNotice();
+  const label=mode==='earn'?(exhausted?'Tipp':`Tipp ${progress}/${perHint}`):mode==='wait'?format(wait):mode==='active'?'Ansehen':'Tipp';
+  if(btn.dataset.state===mode&&btn.title===message&&btn.querySelector('span')?.textContent===label)return;
+  const symbol=mode==='earn'?'lock':mode==='wait'?'timer':'hint';
+  btn.dataset.state=mode;
+  btn.title=message;
+  btn.setAttribute('aria-label',message);
+  btn.innerHTML=icon(symbol)+`<span>${label}</span>`+(available?`<small>${available}</small>`:'');
+}
+function placementKey(){
+  return pieces.map(p=>p.opt?.mask.toString(36)??'-').join('.');
+}
+function displayPaidHint(){
+  const {p,opt,remove}=paidHint;
+  clearHint();center();choose(p);
+  advice=paidHint;
+  if(!remove)mark(opt,$('hints'),'#ffdd65',.31,true);
+  else mark(p.opt,$('hints'),'#ff948e',.26,true);
+  update();
+}
+function restoreHint(saved){
+  // Never run the solver from an old, unpaid hintIndex. Restore only the
+  // exact mark that was already purchased for this board and arrangement.
+  const h=saved?.paidHint;
+  if(!used||seconds<hintDelay||!h||!state.tipSpends[tierOf(level).start].includes(h.id)||
+     !Number.isInteger(h.index)||h.basis!==placementKey())return;
+  const p=pieces[h.index];
+  const opt=board.placements[h.index]?.find(o=>o.rot===h.rot&&o.di===h.di&&o.dj===h.dj);
+  if(!p||!opt||(h.remove&&!p.opt))return;
+  paidHint={p,opt,remove:!!h.remove,id:h.id,basis:h.basis};
+  if(saved.hintIndex===h.index)displayPaidHint();
+  else renderHint();
+}
+function giveHint(){
+  if(!inGame()||won||track||document.hidden||document.querySelector('dialog[open]'))return;
+  const {mode,message}=hintStatus();
+  if(mode==='active'){displayPaidHint();writeState();return}
+  if(mode!=='ready'){renderHint();notify(message,3800,mode);return}
   const locked=pieces.filter(p=>p.opt).map(p=>p.opt);
   const result=searchHint(board,locked);
   if(!result){notify('Kein Tipp verfügbar');return}
@@ -621,18 +724,16 @@ function giveHint(restore=false){
     p=pieces[(move||wrong[0]).index];
   }else p=(selected&&!selected.opt)?selected:pieces.find(p=>!p.opt);
   if(!p)return;
-  if(!restore)start();
-  center();choose(p);
   const opt=solution[p.index];
+  if(!opt)return;
   const remove=locked.some(o=>o.index!==p.index&&(opt.mask&o.mask));
-  advice={p,opt,remove};
-  if(!remove)mark(opt,$('hints'),'#ffdd65',.31,true);
-  else mark(p.opt,$('hints'),'#ff948e',.26,true);
-  if(!restore)used++;
-  update();
-  if(!restore){writeState();sound('tap')}
+  if(remove&&!p.opt)return;
+  const id=crypto.randomUUID?.()??Date.now()+'-'+Math.random().toString(36).slice(2);
+  state.tipSpends[tierOf(level).start].push(id);
+  paidHint={id,p,opt,remove,basis:placementKey()};
+  used++;
+  displayPaidHint();writeState();sound('tap');
 }
-
 
 // One pointer is a tap/drag. A second pointer cancels the tentative move
 // before pinching. No placement is committed until the final pointerup.
@@ -723,7 +824,7 @@ function move(e){
   const {p,at}=track;
   const dx=pt.x-track.pt.x,dy=pt.y-track.pt.y;
   if(!track.moved&&Math.hypot(dx,dy)<(e.pointerType==='touch'?7:4))return;
-  if(!track.moved&&p){start();p.node.classList.add('dragging')}
+  if(!track.moved&&p)p.node.classList.add('dragging');
   track.moved=true;
   if(!p){
     if(zoom!==1||pan.x||pan.y){
@@ -818,7 +919,7 @@ document.addEventListener('keydown',e=>{
 });
 let used=0;
 function load(n,progress=null){
-  cancelDrag();clearTimeout(finishTimeout);
+  hideHintNotice();cancelDrag();clearTimeout(finishTimeout);
   main.className='';$('home').hidden=$('summit').hidden=true;
   level=n;board=build(level);pieces=board.pieces;
   const wi=worldOf(n),[name,color]=worlds[wi];
@@ -828,7 +929,7 @@ function load(n,progress=null){
   $('game').setAttribute('aria-label',tierOf(n).name+', Level '+local(n)+' von 100');
   window.PrismArt.scene(wi);
   zoom=1;pan={x:0,y:0};
-  history=[];won=false;playing=false;lastTick=null;
+  history=[];won=false;paidHint=null;lastTick=null;
   const saved=+progress?.level===n&&Array.isArray(progress.pieces)&&progress.pieces.length===pieces.length?progress:null;
   used=Math.floor(positive(saved?.hintsUsed));
   seconds=positive(saved?.elapsed);
@@ -856,9 +957,7 @@ function load(n,progress=null){
   if(pieces.every(p=>p.opt))pieces.at(-1).opt=null;
   pieces.filter(p=>p.opt).forEach(p=>deck.prepend(p.node));
   clearHint();choose(null);update();layout();
-  if(used&&Number.isInteger(saved?.hintIndex)&&pieces[saved.hintIndex]){
-    choose(pieces[saved.hintIndex]);giveHint(true);
-  }
+  restoreHint(saved);
   if(prefs.motion)pieces.forEach((p,i)=>{
     p.node.animate([{transform:transform({...p.at,s:p.at.s*.76,y:p.at.y+16}),opacity:0},{transform:transform(p.at),opacity:1}],
       {duration:355,delay:i*55,fill:'backwards',easing:'cubic-bezier(.12,.79,.24,1.08)'});
@@ -870,10 +969,10 @@ function switchTo(n,resume=false){
   load(n,resume&&+run?.level===n?run:null);writeState();
 }
 function finish(){
-  seconds=Math.max(.01,elapsed());playing=false;lastTick=null;won=true;
+  seconds=Math.max(.01,elapsed());lastTick=null;won=true;
   const record=state.records[level]||{stars:0,best:0},stars=Math.max(1,3-used);
   const best=record.best?Math.min(record.best,seconds):seconds;
-  state.records[level]={stars:Math.max(record.stars,stars),best};
+  state.records[level]={stars:Math.max(record.stars,stars),best,tipCredit:true};
   const tier=tierOf(level),final=level===tier.end;
   state.gates[tier.start]=Math.max(state.gates[tier.start],Math.min(tier.end,level+1));
   state.unlocked=Math.max(state.unlocked,Math.min(maxLevel,level+1));
@@ -889,6 +988,7 @@ function finish(){
   $('duration').textContent=format(seconds);
   $('best').textContent=format(best);
   $('helpCount').textContent=used;
+  renderReward(tier,!record.tipCredit);
   $('done').hidden=!final;
   $('nextLevel').hidden=level===maxLevel||final&&stats(tierOf(level+1)).full;
   $('nextLevel').querySelector('span').textContent=final&&level<maxLevel?'Weiter mit „'+tierOf(level+1).name+'“':'Nächstes Level';
@@ -905,9 +1005,19 @@ function finish(){
     $(final?'done':'nextLevel').focus({preventScroll:true});
   },prefs.motion?800:0);
 }
+function renderReward(tier,first){
+  const {progress,available,left,exhausted}=wallet(tier);
+  const earned=first&&progress===0;
+  const reward=$('winReward');
+  reward.classList.toggle('earnedTip',earned);
+  const text=earned?'+1 Tipp verdient!':!first?'Dieses Level zählt nur einmal.':
+    exhausted?'Alle Tipps dieser Stufe verdient.':left===1?'Noch 1 Level bis zum Tipp':`Noch ${left} Level bis zum Tipp`;
+  const dots=Array.from({length:tier.perHint},(_,i)=>`<i class="${earned||i<progress?'lit':''}"></i>`).join('');
+  reward.innerHTML=`<span class="tipIcon">${icon('hint')}</span><span class="tipGoal">${text}<span class="tipSteps" aria-hidden="true">${dots}</span></span><span class="tipStock">Vorrat <strong>${available}</strong></span>`;
+}
 function openDialog(id){
   if(inGame()&&won&&!$('win').open&&id!=='win')return;
-  cancelDrag();
+  hideHintNotice();cancelDrag();
   const d=$(id);
   d.showModal();clock();
   d.scrollTop=0;
@@ -942,11 +1052,12 @@ function ask(n){
     }
     switchTo(n,true);return;
   }
-  if(won||(!seconds&&!playing&&!history.length&&!used&&!pieces.some(p=>p.opt))){switchTo(n);return}
+  if(won||(!history.length&&!used&&!pieces.some(p=>p.opt||p.free)&&elapsed()<1)){switchTo(n);return}
   const reset=n===level;
   $('confirmTitle').textContent=reset?'Level neu starten?':`Zu Level ${local(n)} wechseln?`;
   $('confirm').textContent=reset?'Neu starten':'Wechseln';
-  $('reason').textContent='Der laufende Versuch geht verloren. Deine Sterne und Bestzeiten bleiben erhalten.';
+  $('reason').textContent='Der laufende Versuch geht verloren. Die Wartezeit beginnt von vorn.'+
+    (used?' Genutzte Tipps bleiben verbraucht.':'')+' Sterne und Bestzeiten bleiben erhalten.';
   $('confirm').onclick=()=>switchTo(n);
   openDialog('confirmModal');
 }
@@ -1001,7 +1112,7 @@ function renderPaths(){
   $('journey').textContent=count?`${count} von ${maxLevel} Leveln geschafft`:'3 × 100 Level';
   $('paths').replaceChildren();
   tiers.forEach((t,i)=>{
-    const {size,count,full}=stats(t),next=destination(t);
+    const {size,count,full}=stats(t),next=destination(t),{available}=wallet(t);
     const button=document.createElement('button');
     button.dataset.start=t.start;
     const run=state.runs[t.start],showResults=full&&!run;
@@ -1010,7 +1121,8 @@ function renderPaths(){
     const active=(state.savedAt||count||state.lastLevel>1)&&tierOf(state.lastLevel)===t&&!showResults;
     button.classList.toggle('recent',!!active);
     const caption=showResults?'Ergebnis':run||count?'Weiter · Level '+local(next):'Level 1 starten';
-    button.innerHTML=emblem(t,i)+`<span class="rank">${t.name}</span>
+    const balance=available?`<span class="bank" aria-label="${available} ${available===1?'Tipp':'Tipps'} im Vorrat">${icon('hint')}${available}</span>`:'';
+    button.innerHTML=emblem(t,i)+`<span class="rank">${t.name}${balance}</span>
       <span class="detail">${t.parts} Teile · 100 Level</span>
       <span class="track"><i style="width:${count*100/size}%"></i></span>
       <span class="counter">${count} / ${size} geschafft</span>
@@ -1023,10 +1135,10 @@ function renderPaths(){
   });
 }
 function home(){
-  cancelDrag();clearTimeout(finishTimeout);closeAll();
+  hideHintNotice();cancelDrag();clearTimeout(finishTimeout);closeAll();
   if(inGame()&&!won)writeState();
   if(state.summary){state.summary=false;save()}
-  playing=false;lastTick=null;won=false;
+  lastTick=null;won=false;
   main.style.removeProperty('--tone');
   main.className='menu';$('home').hidden=false;$('summit').hidden=true;
   window.PrismArt.scene(0);
@@ -1034,7 +1146,7 @@ function home(){
 }
 function showSummary(n,individual=false){
   cancelDrag();clearTimeout(finishTimeout);closeAll();
-  playing=false;lastTick=null;won=true;level=n;
+  lastTick=null;won=true;level=n;
   main.className='finished';$('home').hidden=true;$('summit').hidden=false;
   window.PrismArt.scene(worldOf(n));
   const tier=tierOf(n),all=!individual&&Object.keys(state.records).length===maxLevel;
